@@ -1,0 +1,126 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-midnight: #080e2a;
+  --color-deep-navy: #101333;
+  --color-surface-low: #151839;
+  --color-surface: #1a1d3d;
+  --color-surface-high: #242748;
+  --color-surface-highest: #2f3253;
+  --color-royal-purple: #5425a8;
+  --color-soft-purple: #8061d9;
+  --color-lavender: #b9a0ff;
+  --color-primary-tint: #cebdff;
+  --color-sky-blue: #80cfff;
+  --color-light-text: #f4f2ff;
+  --color-muted-text: #b9b5d0;
+
+  --font-display: 'Playfair Display', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-tamil: 'Noto Sans Tamil', 'Plus Jakarta Sans', sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: #080e2a;
+    color: #f4f2ff;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+    min-height: 100vh;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #080e2a;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(128, 97, 217, 0.35);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(128, 207, 255, 0.5);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-tamil {
+  font-family: var(--font-tamil);
+}
+
+/* Custom Cosmic Glows & Utilities */
+.cosmic-card {
+  background: rgba(21, 24, 57, 0.72);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(185, 160, 255, 0.16);
+  box-shadow:
+    0 20px 50px rgba(8, 10, 43, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.cosmic-button {
+  background: linear-gradient(135deg, #5425a8 0%, #8061d9 50%, #04729e 100%);
+  box-shadow: 0 0 24px rgba(128, 97, 217, 0.45);
+  transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cosmic-button:hover:not(:disabled) {
+  box-shadow: 0 0 36px rgba(128, 207, 255, 0.65);
+  transform: translateY(-1px) scale(1.02);
+}
+
+.cosmic-button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Tea Steam Animation */
+@keyframes steam-rise {
+  0% {
+    transform: translateY(0) scaleX(1);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.65;
+  }
+  70% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translateY(-48px) scaleX(1.35);
+    opacity: 0;
+  }
+}
+
+.animate-steam-1 {
+  animation: steam-rise 2.8s ease-in-out infinite;
+}
+.animate-steam-2 {
+  animation: steam-rise 3.2s ease-in-out infinite 0.7s;
+}
+.animate-steam-3 {
+  animation: steam-rise 2.6s ease-in-out infinite 1.4s;
+}
+
+/* Reduced Motion Respect */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
