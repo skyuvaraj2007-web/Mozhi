@@ -110,6 +110,25 @@ export async function submitVisitorWish(wishMessage: string): Promise<SubmitWish
   });
 
   if (error) {
+    const errObj = error as { message?: string; context?: unknown };
+    const ctx = errObj.context;
+    if (ctx && typeof (ctx as Response).clone === 'function') {
+      try {
+        const json = (await (ctx as Response).clone().json()) as {
+          error?: string;
+          rateLimited?: boolean;
+        };
+        if (json?.error) {
+          return {
+            ok: false,
+            rateLimited: json.rateLimited,
+            error: json.error,
+          };
+        }
+      } catch {
+        // Fall through to generic message
+      }
+    }
     return {
       ok: false,
       error: 'Could not save your wish right now. Please try again in a moment.',

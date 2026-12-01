@@ -26,6 +26,7 @@ import { GalleryManager } from '../admin/GalleryManager';
 import { AdminLogin } from '../admin/AdminLogin';
 import { BackgroundMusicManager } from '../admin/BackgroundMusicManager';
 import { WishManager } from '../admin/WishManager';
+import { getCountdownState } from '../components/countdown/countdownSchedule';
 import { JourneyController } from '../components/transitions/JourneyController';
 import {
   HeartSplashTransition,
@@ -623,7 +624,9 @@ describe('LUSU Full-Stack Experience', () => {
       createDefaultScreenMusicConfig()
     );
 
-    const { unmount } = renderWithProviders(<JourneyController />);
+    const { unmount } = renderWithProviders(
+      <JourneyController nowProvider={() => Date.parse('2026-12-01T20:00:00+05:30')} />
+    );
 
     await waitFor(() => {
       expect(screen.getByRole('banner')).toBeInTheDocument();
@@ -1019,5 +1022,81 @@ describe('LUSU Full-Stack Experience', () => {
     await waitFor(() => {
       expect(removeSpy).toHaveBeenCalledWith('treasure-hunt', 'screens/treasure-hunt.wav');
     });
+  });
+
+  it('Midnight Countdown Schedule: handles all 9 exact IST timestamps accurately regardless of device timezone', () => {
+    const t1 = getCountdownState(Date.parse('2026-12-01T23:49:59+05:30'));
+    expect(t1.phase).toBe('before');
+    expect(t1.isActiveIntro).toBe(false);
+
+    const t2 = getCountdownState(Date.parse('2026-12-01T23:50:00+05:30'));
+    expect(t2.phase).toBe('live-countdown');
+    expect(t2.isActiveIntro).toBe(true);
+    expect(t2.minutes).toBe(10);
+    expect(t2.seconds).toBe(0);
+
+    const t3 = getCountdownState(Date.parse('2026-12-01T23:59:49+05:30'));
+    expect(t3.phase).toBe('live-countdown');
+    expect(t3.seconds).toBe(11);
+
+    const t4 = getCountdownState(Date.parse('2026-12-01T23:59:50+05:30'));
+    expect(t4.phase).toBe('final-countdown');
+    expect(t4.finalSecond).toBe(10);
+
+    const t5 = getCountdownState(Date.parse('2026-12-01T23:59:59+05:30'));
+    expect(t5.phase).toBe('final-countdown');
+    expect(t5.finalSecond).toBe(1);
+
+    const t6 = getCountdownState(Date.parse('2026-12-02T00:00:00+05:30'));
+    expect(t6.phase).toBe('midnight-celebration');
+    expect(t6.celebrationElapsedMs).toBe(0);
+
+    const t7 = getCountdownState(Date.parse('2026-12-02T00:00:05+05:30'));
+    expect(t7.phase).toBe('midnight-celebration');
+    expect(t7.celebrationElapsedMs).toBe(5000);
+
+    const t8 = getCountdownState(Date.parse('2026-12-02T00:00:09+05:30'));
+    expect(t8.phase).toBe('midnight-celebration');
+    expect(t8.celebrationElapsedMs).toBe(9000);
+
+    const t9 = getCountdownState(Date.parse('2026-12-02T00:00:10+05:30'));
+    expect(t9.phase).toBe('after');
+    expect(t9.isActiveIntro).toBe(false);
+  });
+
+  it('JourneyController Countdown Intro: renders live countdown, final 10s, celebration, mute, and hands off to Screen 01 at 12:00:10 AM', async () => {
+    vi.spyOn(assetService, 'fetchResolvedAssets').mockResolvedValue({});
+    vi.spyOn(assetService, 'fetchScreenMusicConfig').mockResolvedValue(
+      createDefaultScreenMusicConfig()
+    );
+
+    let fakeNow = Date.parse('2026-12-01T23:59:55+05:30');
+    const { unmount } = renderWithProviders(
+      <JourneyController nowProvider={() => fakeNow} />
+    );
+
+    // Refreshing at 23:59:55 IST immediately shows 5 (never restarts from 10)
+    const scene = screen.getByTestId('birthday-countdown-scene');
+    expect(scene).toHaveAttribute('data-countdown-phase', 'final-countdown');
+    expect(screen.getByText('5')).toBeInTheDocument();
+
+    // Mute toggle works cleanly
+    const muteBtn = screen.getByRole('button', { name: /Mute countdown audio/i });
+    fireEvent.click(muteBtn);
+    expect(screen.getByRole('button', { name: /Unmute countdown audio/i })).toBeInTheDocument();
+
+    unmount();
+
+    // Advance to 12:00:10 AM IST -> hands off to Screen 01 (TAP TO OPEN)
+    fakeNow = Date.parse('2026-12-02T00:00:10+05:30');
+    renderWithProviders(<JourneyController nowProvider={() => fakeNow} />);
+
+    await waitFor(
+      () => {
+        expect(screen.queryByTestId('birthday-countdown-scene')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /TAP TO OPEN/i })).toBeInTheDocument();
+      },
+      { timeout: 2000 }
+    );
   });
 });

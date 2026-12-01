@@ -9,6 +9,8 @@ import { STAGE_ORDER } from '../../config/assets';
 import { useAudio } from '../../context/AudioContext';
 import { useJourney } from '../../context/JourneyContext';
 import type { StageId } from '../../types';
+import { BirthdayCountdownScene } from '../countdown/BirthdayCountdownScene';
+import { getCountdownState } from '../countdown/countdownSchedule';
 
 const stageImporters: Record<StageId, () => Promise<unknown>> = {
   welcome: () => import('../../pages/WelcomePage'),
@@ -96,11 +98,30 @@ const StageLoader: React.FC = () => (
   </div>
 );
 
-export const JourneyController: React.FC = () => {
+interface JourneyControllerProps {
+  nowProvider?: () => number;
+}
+
+export const JourneyController: React.FC<JourneyControllerProps> = ({
+  nowProvider = () => Date.now(),
+}) => {
   const { currentStage } = useJourney();
   const { setActiveStage } = useAudio();
   const [splashId, setSplashId] = useState(0);
+  const nowProviderRef = useRef(nowProvider);
+  useEffect(() => {
+    nowProviderRef.current = nowProvider;
+  }, [nowProvider]);
+  const [countdownState, setCountdownState] = useState(() => getCountdownState(nowProvider()));
   const prevStageRef = useRef<StageId>(currentStage);
+
+  useEffect(() => {
+    setCountdownState(getCountdownState(nowProviderRef.current()));
+    const timer = window.setInterval(() => {
+      setCountdownState(getCountdownState(nowProviderRef.current()));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     setActiveStage(currentStage);
@@ -162,6 +183,10 @@ export const JourneyController: React.FC = () => {
         return <FinalRevealPage />;
     }
   };
+
+  if (countdownState.isActiveIntro && currentStage === 'welcome') {
+    return <BirthdayCountdownScene state={countdownState} />;
+  }
 
   return (
     <div className="min-h-screen bg-[#080E2A] text-[#F4F2FF] relative overflow-x-hidden">
