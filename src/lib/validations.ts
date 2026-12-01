@@ -58,7 +58,9 @@ export const ALLOWED_BG_MUSIC_MIME_TYPES = [
   'audio/wav',
   'audio/x-wav',
   'audio/wave',
+  'audio/vnd.wave',
   'audio/ogg',
+  'application/ogg',
 ] as const;
 
 export const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB

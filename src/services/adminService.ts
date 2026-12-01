@@ -170,6 +170,30 @@ export async function saveSpecialGiftMessage(message: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+async function extractFunctionErrorMessage(error: unknown, fallback: string): Promise<string> {
+  if (!error || typeof error !== 'object') return fallback;
+  const errObj = error as { message?: string; context?: unknown };
+  const ctx = errObj.context;
+
+  if (ctx && typeof (ctx as Response).clone === 'function') {
+    try {
+      const cloned = (ctx as Response).clone();
+      const json = (await cloned.json()) as { error?: string; message?: string };
+      if (json?.error) return json.error;
+      if (json?.message) return json.message;
+    } catch {
+      try {
+        const text = await (ctx as Response).text();
+        if (text.trim()) return text.trim();
+      } catch {
+        // Ignore parse failure
+      }
+    }
+  }
+
+  return errObj.message || fallback;
+}
+
 export async function uploadScreenMusicTrack(
   stageId: StageId,
   file: File
@@ -181,6 +205,13 @@ export async function uploadScreenMusicTrack(
   const validation = validateUploadFile(file, 'bg-music');
   if (!validation.valid) {
     throw new Error(validation.error);
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    throw new Error('Admin session expired. Please sign in again.');
   }
 
   const formData = new FormData();
@@ -196,10 +227,14 @@ export async function uploadScreenMusicTrack(
     error?: string;
   }>('admin-operations', {
     body: formData,
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+    },
   });
 
   if (error) {
-    throw new Error(`Audio upload failed: ${error.message}`);
+    const detailed = await extractFunctionErrorMessage(error, 'Edge Function returned an error');
+    throw new Error(`Audio upload failed: ${detailed}`);
   }
   if (!data?.storagePath || !data?.filename || !data?.mimeType) {
     throw new Error(data?.error || 'Audio upload failed on server.');
@@ -221,6 +256,13 @@ export async function removeScreenMusicTrack(
     throw new Error('Supabase is not configured.');
   }
 
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    throw new Error('Admin session expired. Please sign in again.');
+  }
+
   const { data, error } = await supabase.functions.invoke<{ ok?: boolean; error?: string }>(
     'admin-operations',
     {
@@ -229,11 +271,15 @@ export async function removeScreenMusicTrack(
         stageId,
         storagePath,
       },
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+      },
     }
   );
 
   if (error) {
-    throw new Error(`Audio removal failed: ${error.message}`);
+    const detailed = await extractFunctionErrorMessage(error, 'Edge Function returned an error');
+    throw new Error(`Audio removal failed: ${detailed}`);
   }
   if (!data?.ok) {
     throw new Error(data?.error || 'Audio removal failed on server.');

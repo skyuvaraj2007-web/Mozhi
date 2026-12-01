@@ -41,11 +41,18 @@ const ALLOWED_MIME_TYPES = new Set([
   'audio/wav',
   'audio/x-wav',
   'audio/wave',
+  'audio/vnd.wave',
   'audio/ogg',
+  'application/ogg',
 ]);
 
 function getAllowedOrigins(): Set<string> {
-  const origins = new Set<string>(['http://localhost:5173']);
+  const origins = new Set<string>([
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:4173',
+    'http://127.0.0.1:4173',
+  ]);
   const envOrigins = Deno.env.get('LUSU_ALLOWED_ORIGINS') ?? '';
   for (const raw of envOrigins.split(',')) {
     const trimmed = raw.trim().replace(/\/+$/, '');
@@ -54,6 +61,14 @@ function getAllowedOrigins(): Set<string> {
     }
   }
   return origins;
+}
+
+function isOriginAllowed(origin: string | null, allowedOrigins: Set<string>): boolean {
+  if (!origin) return false;
+  const normalized = origin.replace(/\/+$/, '');
+  if (allowedOrigins.has(normalized)) return true;
+  if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(normalized)) return true;
+  return false;
 }
 
 function buildCorsHeaders(origin: string | null, isApprovedOrigin: boolean): Record<string, string> {
@@ -81,7 +96,7 @@ function jsonResponse(
 Deno.serve(async (req) => {
   const origin = req.headers.get('Origin');
   const allowedOrigins = getAllowedOrigins();
-  const isApprovedOrigin = origin !== null && allowedOrigins.has(origin);
+  const isApprovedOrigin = isOriginAllowed(origin, allowedOrigins);
   const corsHeaders = buildCorsHeaders(origin, isApprovedOrigin);
 
   // Reject unapproved browser origins
@@ -169,7 +184,8 @@ Deno.serve(async (req) => {
         );
       }
 
-      const finalMime = normalizedMime || fallbackMime;
+      // Always use canonical MIME type accepted by lusu-audio bucket
+      const finalMime = fallbackMime;
       const storagePath = `screens/${stageId}.${ext}`;
       const bytes = new Uint8Array(await file.arrayBuffer());
 

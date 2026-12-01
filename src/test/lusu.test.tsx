@@ -940,4 +940,84 @@ describe('LUSU Full-Stack Experience', () => {
     });
     expect(screen.getByText('stars.mp3')).toBeInTheDocument();
   });
+
+  it('Admin BackgroundMusicManager: supports WAV/OGG, rejects >15MB & unsupported, replaces, and removes tracks', async () => {
+    const initialCfg = createDefaultScreenMusicConfig();
+    initialCfg['treasure-hunt'] = {
+      ...initialCfg['treasure-hunt'],
+      enabled: true,
+      storagePath: 'screens/treasure-hunt.mp3',
+      filename: 'old-track.mp3',
+      mimeType: 'audio/mpeg',
+      signedUrl: 'https://cdn.example/old-track.mp3',
+    };
+
+    vi.spyOn(assetService, 'fetchScreenMusicConfig').mockResolvedValue(initialCfg);
+    const uploadSpy = vi
+      .spyOn(adminService, 'uploadScreenMusicTrack')
+      .mockResolvedValueOnce({
+        storagePath: 'screens/treasure-hunt.wav',
+        filename: 'temple.wav',
+        mimeType: 'audio/wav',
+      })
+      .mockResolvedValueOnce({
+        storagePath: 'screens/make-a-wish.ogg',
+        filename: 'wish.ogg',
+        mimeType: 'audio/ogg',
+      });
+    const removeSpy = vi.spyOn(adminService, 'removeScreenMusicTrack').mockResolvedValue();
+    vi.spyOn(assetService, 'getSignedMediaUrl').mockResolvedValue('https://cdn.example/signed');
+    vi.spyOn(adminService, 'saveScreenMusicConfig').mockResolvedValue();
+
+    render(<BackgroundMusicManager onRefresh={vi.fn().mockResolvedValue(undefined)} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('old-track.mp3')).toBeInTheDocument();
+    });
+
+    const inputs = document.querySelectorAll('input[type="file"]');
+    const treasureInput = inputs[16] as HTMLInputElement;
+    const wishInput = inputs[17] as HTMLInputElement;
+
+    // 1. Reject unsupported format
+    const badFile = new File(['text'], 'notes.txt', { type: 'text/plain' });
+    fireEvent.change(treasureInput, { target: { files: [badFile] } });
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(/Unsupported audio format/i);
+    });
+    expect(uploadSpy).not.toHaveBeenCalled();
+
+    // 2. Reject > 15 MB file
+    const bigFile = new File(['x'], 'huge.mp3', { type: 'audio/mpeg' });
+    Object.defineProperty(bigFile, 'size', { value: 16 * 1024 * 1024 });
+    fireEvent.change(treasureInput, { target: { files: [bigFile] } });
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(/15 MB/i);
+    });
+    expect(uploadSpy).not.toHaveBeenCalled();
+
+    // 3. Replace existing track with WAV
+    const wavFile = new File(['wav-bytes'], 'temple.wav', { type: 'audio/wav' });
+    fireEvent.change(treasureInput, { target: { files: [wavFile] } });
+    await waitFor(() => {
+      expect(uploadSpy).toHaveBeenCalledWith('treasure-hunt', wavFile);
+      expect(screen.getByText('temple.wav')).toBeInTheDocument();
+    });
+
+    // 4. Upload OGG
+    const oggFile = new File(['ogg-bytes'], 'wish.ogg', { type: 'application/ogg' });
+    fireEvent.change(wishInput, { target: { files: [oggFile] } });
+    await waitFor(() => {
+      expect(uploadSpy).toHaveBeenCalledWith('make-a-wish', oggFile);
+      expect(screen.getByText('wish.ogg')).toBeInTheDocument();
+    });
+
+    // 5. Remove track with confirmation
+    const removeBtn = screen.getByRole('button', { name: /Remove music for screen 17/i });
+    fireEvent.click(removeBtn);
+    fireEvent.click(screen.getByRole('button', { name: /^Delete$/i }));
+    await waitFor(() => {
+      expect(removeSpy).toHaveBeenCalledWith('treasure-hunt', 'screens/treasure-hunt.wav');
+    });
+  });
 });
