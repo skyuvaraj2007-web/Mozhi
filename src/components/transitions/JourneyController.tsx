@@ -10,6 +10,7 @@ import { useAudio } from '../../context/AudioContext';
 import { useJourney } from '../../context/JourneyContext';
 import type { StageId } from '../../types';
 import { BirthdayCountdownScene } from '../countdown/BirthdayCountdownScene';
+import { BirthdaySplash19 } from '../countdown/BirthdaySplash19';
 import { getCountdownState } from '../countdown/countdownSchedule';
 
 const stageImporters: Record<StageId, () => Promise<unknown>> = {
@@ -116,12 +117,30 @@ export const JourneyController: React.FC<JourneyControllerProps> = ({
   const prevStageRef = useRef<StageId>(currentStage);
 
   useEffect(() => {
-    setCountdownState(getCountdownState(nowProviderRef.current()));
-    const timer = window.setInterval(() => {
-      setCountdownState(getCountdownState(nowProviderRef.current()));
-    }, 250);
+    const update = () => {
+      const nowMs = nowProviderRef.current();
+      const next = getCountdownState(nowMs);
+      setCountdownState(next);
+      if (import.meta.env.DEV) {
+        console.debug('[LUSU Countdown]', {
+          currentIST: new Date(nowMs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+          targetIST: '02/12/2026, 12:00:00 am IST',
+          phase: next.phase,
+          remainingMs: next.remainingMs,
+          countdownEnabled: next.isActiveIntro,
+          renderedComponent: next.isActiveIntro
+            ? next.phase === 'birthday-splash'
+              ? 'BirthdaySplash19'
+              : 'BirthdayCountdownScene'
+            : `Stage:${currentStage}`,
+        });
+      }
+    };
+
+    update();
+    const timer = window.setInterval(update, 250);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [currentStage]);
 
   useEffect(() => {
     setActiveStage(currentStage);
@@ -184,7 +203,10 @@ export const JourneyController: React.FC<JourneyControllerProps> = ({
     }
   };
 
-  if (countdownState.isActiveIntro && currentStage === 'welcome') {
+  if (countdownState.isActiveIntro) {
+    if (countdownState.phase === 'birthday-splash') {
+      return <BirthdaySplash19 splashElapsedMs={countdownState.splashElapsedMs} />;
+    }
     return <BirthdayCountdownScene state={countdownState} />;
   }
 

@@ -625,7 +625,7 @@ describe('LUSU Full-Stack Experience', () => {
     );
 
     const { unmount } = renderWithProviders(
-      <JourneyController nowProvider={() => Date.parse('2026-12-01T20:00:00+05:30')} />
+      <JourneyController nowProvider={() => Date.parse('2026-12-02T00:00:18+05:30')} />
     );
 
     await waitFor(() => {
@@ -1024,14 +1024,23 @@ describe('LUSU Full-Stack Experience', () => {
     });
   });
 
-  it('Midnight Countdown Schedule: handles all 9 exact IST timestamps accurately regardless of device timezone', () => {
+  it('Midnight Countdown Schedule: shows countdown immediately before midnight, 10s final, 10s celebration, 8s 19th splash, then Screen 01', () => {
+    const t1130 = getCountdownState(Date.parse('2026-12-01T23:30:00+05:30'));
+    expect(t1130.phase).toBe('live-countdown');
+    expect(t1130.isActiveIntro).toBe(true);
+    expect(t1130.minutes).toBe(30);
+
+    const t1149 = getCountdownState(Date.parse('2026-12-01T23:49:00+05:30'));
+    expect(t1149.phase).toBe('live-countdown');
+    expect(t1149.isActiveIntro).toBe(true);
+    expect(t1149.minutes).toBe(11);
+
     const t1 = getCountdownState(Date.parse('2026-12-01T23:49:59+05:30'));
-    expect(t1.phase).toBe('before');
-    expect(t1.isActiveIntro).toBe(false);
+    expect(t1.phase).toBe('live-countdown');
+    expect(t1.isActiveIntro).toBe(true);
 
     const t2 = getCountdownState(Date.parse('2026-12-01T23:50:00+05:30'));
     expect(t2.phase).toBe('live-countdown');
-    expect(t2.isActiveIntro).toBe(true);
     expect(t2.minutes).toBe(10);
     expect(t2.seconds).toBe(0);
 
@@ -1051,20 +1060,25 @@ describe('LUSU Full-Stack Experience', () => {
     expect(t6.phase).toBe('midnight-celebration');
     expect(t6.celebrationElapsedMs).toBe(0);
 
-    const t7 = getCountdownState(Date.parse('2026-12-02T00:00:05+05:30'));
+    const t7 = getCountdownState(Date.parse('2026-12-02T00:00:09+05:30'));
     expect(t7.phase).toBe('midnight-celebration');
-    expect(t7.celebrationElapsedMs).toBe(5000);
+    expect(t7.celebrationElapsedMs).toBe(9000);
 
-    const t8 = getCountdownState(Date.parse('2026-12-02T00:00:09+05:30'));
-    expect(t8.phase).toBe('midnight-celebration');
-    expect(t8.celebrationElapsedMs).toBe(9000);
+    const t8 = getCountdownState(Date.parse('2026-12-02T00:00:10+05:30'));
+    expect(t8.phase).toBe('birthday-splash');
+    expect(t8.isActiveIntro).toBe(true);
+    expect(t8.splashElapsedMs).toBe(0);
 
-    const t9 = getCountdownState(Date.parse('2026-12-02T00:00:10+05:30'));
-    expect(t9.phase).toBe('after');
-    expect(t9.isActiveIntro).toBe(false);
+    const t9 = getCountdownState(Date.parse('2026-12-02T00:00:17+05:30'));
+    expect(t9.phase).toBe('birthday-splash');
+    expect(t9.splashElapsedMs).toBe(7000);
+
+    const t10 = getCountdownState(Date.parse('2026-12-02T00:00:18+05:30'));
+    expect(t10.phase).toBe('after');
+    expect(t10.isActiveIntro).toBe(false);
   });
 
-  it('JourneyController Countdown Intro: renders live countdown, final 10s, celebration, mute, and hands off to Screen 01 at 12:00:10 AM', async () => {
+  it('JourneyController Countdown Intro: shows live countdown immediately, 10s final, 8s 19th splash, then hands off to Screen 01', async () => {
     vi.spyOn(assetService, 'fetchResolvedAssets').mockResolvedValue({});
     vi.spyOn(assetService, 'fetchScreenMusicConfig').mockResolvedValue(
       createDefaultScreenMusicConfig()
@@ -1087,13 +1101,23 @@ describe('LUSU Full-Stack Experience', () => {
 
     unmount();
 
-    // Advance to 12:00:10 AM IST -> hands off to Screen 01 (TAP TO OPEN)
-    fakeNow = Date.parse('2026-12-02T00:00:10+05:30');
+    // At 12:00:12 AM IST -> shows 19th Birthday Splash screen
+    fakeNow = Date.parse('2026-12-02T00:00:12+05:30');
+    const { unmount: unmountSplash } = renderWithProviders(
+      <JourneyController nowProvider={() => fakeNow} />
+    );
+    expect(screen.getByTestId('birthday-splash-19')).toBeInTheDocument();
+    expect(screen.getByText('19 CHEERS & MILES TO GO AHEAD')).toBeInTheDocument();
+    unmountSplash();
+
+    // Advance to 12:00:18 AM IST -> hands off to Screen 01 (TAP TO OPEN)
+    fakeNow = Date.parse('2026-12-02T00:00:18+05:30');
     renderWithProviders(<JourneyController nowProvider={() => fakeNow} />);
 
     await waitFor(
       () => {
         expect(screen.queryByTestId('birthday-countdown-scene')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('birthday-splash-19')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /TAP TO OPEN/i })).toBeInTheDocument();
       },
       { timeout: 2000 }
