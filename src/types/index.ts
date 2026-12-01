@@ -14,6 +14,9 @@ export type StageId =
   | 'final-gift'
   | 'final-password'
   | 'special-photo-gift'
+  | 'constellation'
+  | 'treasure-hunt'
+  | 'make-a-wish'
   | 'final-reveal';
 
 export type AssetSection =
@@ -123,5 +126,12 @@ export interface UploadRecord {
   mime_type: string;
   file_size: number;
   uploaded_by: string | null;
+  created_at: string;
+}
+
+export interface VisitorWish {
+  id: string;
+  wish_message: string;
+  status: 'new' | 'read';
   created_at: string;
 }

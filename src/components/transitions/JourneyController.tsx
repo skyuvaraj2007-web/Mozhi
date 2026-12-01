@@ -26,6 +26,9 @@ const stageImporters: Record<StageId, () => Promise<unknown>> = {
   'final-gift': () => import('../../pages/FinalGiftPage'),
   'final-password': () => import('../../pages/FinalPasswordPage'),
   'special-photo-gift': () => import('../../pages/SpecialPhotoGiftPage'),
+  constellation: () => import('../../pages/ConstellationPage'),
+  'treasure-hunt': () => import('../../pages/TreasureHuntPage'),
+  'make-a-wish': () => import('../../pages/MakeAWishPage'),
   'final-reveal': () => import('../../pages/FinalRevealPage'),
 };
 
@@ -73,6 +76,15 @@ const FinalPasswordPage = lazy(() =>
 );
 const SpecialPhotoGiftPage = lazy(() =>
   import('../../pages/SpecialPhotoGiftPage').then((m) => ({ default: m.SpecialPhotoGiftPage }))
+);
+const ConstellationPage = lazy(() =>
+  import('../../pages/ConstellationPage').then((m) => ({ default: m.ConstellationPage }))
+);
+const TreasureHuntPage = lazy(() =>
+  import('../../pages/TreasureHuntPage').then((m) => ({ default: m.TreasureHuntPage }))
+);
+const MakeAWishPage = lazy(() =>
+  import('../../pages/MakeAWishPage').then((m) => ({ default: m.MakeAWishPage }))
 );
 const FinalRevealPage = lazy(() =>
   import('../../pages/FinalRevealPage').then((m) => ({ default: m.FinalRevealPage }))
@@ -140,6 +152,12 @@ export const JourneyController: React.FC = () => {
         return <FinalPasswordPage />;
       case 'special-photo-gift':
         return <SpecialPhotoGiftPage />;
+      case 'constellation':
+        return <ConstellationPage />;
+      case 'treasure-hunt':
+        return <TreasureHuntPage />;
+      case 'make-a-wish':
+        return <MakeAWishPage />;
       case 'final-reveal':
         return <FinalRevealPage />;
     }
@@ -158,11 +176,10 @@ export const JourneyController: React.FC = () => {
           <AnimatePresence mode="wait">
             <motion.div
               key={currentStage}
-              initial={{ opacity: 0, scale: 0.94, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 0 }}
-              transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
-              className="will-change-transform"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.45, ease: 'easeInOut' }}
             >
               {renderStage()}
             </motion.div>

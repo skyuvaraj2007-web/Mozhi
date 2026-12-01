@@ -100,6 +100,24 @@ export const STAGE_ENTRANCE_PROFILES: Record<StageId, EntranceProfile> = {
     glowColor: 'rgba(128,207,255,0.58)',
     accentKind: 'frames',
   },
+  constellation: {
+    label: 'Interactive starlight constellation',
+    portalScale: 3.3,
+    glowColor: 'rgba(128,207,255,0.6)',
+    accentKind: 'sparkles',
+  },
+  'treasure-hunt': {
+    label: 'Cosmic treasure map reveal',
+    portalScale: 3.2,
+    glowColor: 'rgba(185,160,255,0.58)',
+    accentKind: 'portal',
+  },
+  'make-a-wish': {
+    label: 'Shooting star wish awakening',
+    portalScale: 3.4,
+    glowColor: 'rgba(128,207,255,0.65)',
+    accentKind: 'sparkles',
+  },
   'final-reveal': {
     label: 'Grand cinematic heart explosion',
     portalScale: 3.8,
@@ -174,7 +192,7 @@ export const HeartSplashTransition: React.FC<HeartSplashTransitionProps> = ({
     setVisibleSplashId(splashId);
     const timer = window.setTimeout(() => {
       setVisibleSplashId((curr) => (curr === splashId ? null : curr));
-    }, 1050);
+    }, 1250);
 
     return () => {
       window.clearTimeout(timer);
@@ -194,11 +212,19 @@ export const HeartSplashTransition: React.FC<HeartSplashTransitionProps> = ({
       data-stage-entrance={targetStage}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.15 }}
+      transition={{ duration: 0.18 }}
       className="fixed inset-0 pointer-events-none z-50 flex items-center justify-center overflow-hidden"
       aria-hidden="true"
     >
-      {/* Step 2: Blue & purple hearts gathering towards the centre */}
+      {/* Step 1: Environmental Theater Dimming */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: [0, 0.65, 0] }}
+        transition={{ duration: 1.15, ease: [0.22, 1, 0.36, 1] }}
+        className="absolute inset-0 bg-[#040718]"
+      />
+
+      {/* Step 2: Blue & purple energy hearts gathering towards the centre */}
       {GATHER_POINTS.map((gp, idx) => (
         <motion.div
           key={`gather-${idx}`}
@@ -227,17 +253,23 @@ export const HeartSplashTransition: React.FC<HeartSplashTransitionProps> = ({
         }}
       />
 
-      {/* Step 4: Expanding luminous heart-shaped portal */}
+      {/* Step 4: Expanding luminous heart-shaped portal + shockwave energy ring */}
+      <motion.div
+        initial={{ scale: 0.25, opacity: 0 }}
+        animate={{ scale: [0.25, 3.6], opacity: [0, 0.55, 0] }}
+        transition={{ duration: 0.9, delay: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className="absolute w-44 h-44 rounded-full border border-[#80CFFF]/60 shadow-[0_0_32px_rgba(128,207,255,0.45)]"
+      />
       <motion.svg
-        width="160"
-        height="160"
+        width="180"
+        height="180"
         viewBox="0 0 24 24"
         fill="none"
         initial={{ scale: 0.2, opacity: 0 }}
-        animate={{ scale: [0.2, 1.1, profile.portalScale], opacity: [0, 0.9, 0] }}
-        transition={{ duration: 0.78, delay: 0.26, ease: [0.22, 1, 0.36, 1] }}
+        animate={{ scale: [0.2, 1.2, profile.portalScale + 0.5], opacity: [0, 0.95, 0] }}
+        transition={{ duration: 0.92, delay: 0.26, ease: [0.22, 1, 0.36, 1] }}
         className="absolute"
-        style={{ filter: 'drop-shadow(0 0 18px rgba(128,207,255,0.65))' }}
+        style={{ filter: 'drop-shadow(0 0 24px rgba(128,207,255,0.75))' }}
       >
         <defs>
           <linearGradient id="heartPortalStroke" x1="2" y1="3" x2="22" y2="21" gradientUnits="userSpaceOnUse">

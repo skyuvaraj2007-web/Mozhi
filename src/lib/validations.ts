@@ -35,6 +35,14 @@ export const specialGiftMessageSchema = z.object({
   message: z.string().max(2000, 'Message must be 2000 characters or fewer'),
 });
 
+export const visitorWishSchema = z.object({
+  wishMessage: z
+    .string()
+    .trim()
+    .min(1, 'Please write your birthday wish first.')
+    .max(500, 'Your wish must be 500 characters or fewer.'),
+});
+
 export const ALLOWED_IMAGE_MIME_TYPES = [
   'image/jpeg',
   'image/jpg',

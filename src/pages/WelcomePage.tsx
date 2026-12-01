@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, LockOpen, Sparkles } from 'lucide-react';
 import { CosmicHeart } from '../components/common/CosmicHeart';
+import { CinematicScene, VolumetricBeam } from '../components/transitions/CinematicCamera';
 import { useJourney } from '../context/JourneyContext';
 
 export const WelcomePage: React.FC = () => {
@@ -17,8 +18,9 @@ export const WelcomePage: React.FC = () => {
   };
 
   return (
-    <section className="relative min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-xl mx-auto flex flex-col items-center text-center">
+    <section className="relative min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 overflow-hidden">
+      <VolumetricBeam color="purple" />
+      <CinematicScene shot="establishing" className="w-full max-w-xl mx-auto flex flex-col items-center text-center">
         {/* Top Tag */}
         <motion.div
           initial={{ opacity: 0, y: -12 }}
@@ -154,7 +156,7 @@ export const WelcomePage: React.FC = () => {
           <span>{isOpening ? 'OPENING...' : 'TAP TO OPEN'}</span>
           <ArrowRight className="w-5 h-5 text-[#B9A0FF]" />
         </motion.button>
-      </div>
+      </CinematicScene>
     </section>
   );
 };

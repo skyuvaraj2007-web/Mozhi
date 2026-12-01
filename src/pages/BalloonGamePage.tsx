@@ -17,13 +17,39 @@ interface BalloonConfig {
   sizeClass: string;
   gradient: string;
   glow: string;
+  particleColor: string;
 }
 
+interface BurstEffect {
+  key: string;
+  x: number;
+  y: number;
+  color: string;
+}
+
+const BURST_ANGLES = [0, 36, 72, 108, 144, 180, 216, 252, 288, 324] as const;
+
 const PALETTES = [
-  { gradient: 'from-[#80CFFF] via-[#38A3E0] to-[#04729E]', glow: 'rgba(128,207,255,0.45)' },
-  { gradient: 'from-[#B9A0FF] via-[#8061D9] to-[#5425A8]', glow: 'rgba(185,160,255,0.45)' },
-  { gradient: 'from-[#8061D9] via-[#663EC2] to-[#3B1782]', glow: 'rgba(128,97,217,0.45)' },
-  { gradient: 'from-[#80CFFF] via-[#8061D9] to-[#5425A8]', glow: 'rgba(128,207,255,0.4)' },
+  {
+    gradient: 'from-[#80CFFF] via-[#38A3E0] to-[#04729E]',
+    glow: 'rgba(128,207,255,0.45)',
+    particleColor: '#80CFFF',
+  },
+  {
+    gradient: 'from-[#B9A0FF] via-[#8061D9] to-[#5425A8]',
+    glow: 'rgba(185,160,255,0.45)',
+    particleColor: '#B9A0FF',
+  },
+  {
+    gradient: 'from-[#8061D9] via-[#663EC2] to-[#3B1782]',
+    glow: 'rgba(128,97,217,0.45)',
+    particleColor: '#8061D9',
+  },
+  {
+    gradient: 'from-[#80CFFF] via-[#8061D9] to-[#5425A8]',
+    glow: 'rgba(128,207,255,0.4)',
+    particleColor: '#80CFFF',
+  },
 ] as const;
 
 const SIZE_CLASSES = [
@@ -70,6 +96,7 @@ const BALLOONS: readonly BalloonConfig[] = BALLOON_MESSAGES.map((_, idx) => {
     sizeClass: SIZE_CLASSES[idx % SIZE_CLASSES.length],
     gradient: palette.gradient,
     glow: palette.glow,
+    particleColor: palette.particleColor,
   };
 });
 
@@ -77,7 +104,8 @@ export const BalloonGamePage: React.FC = () => {
   const { advanceTo } = useJourney();
   const prefersReducedMotion = useReducedMotion();
   const [poppedIds, setPoppedIds] = useState<number[]>([]);
-  const [pulsingIndex, setPulsingIndex] = useState<number | null>(null);
+  const [burstingIds, setBurstingIds] = useState<number[]>([]);
+  const [bursts, setBursts] = useState<BurstEffect[]>([]);
   const [lastPopped, setLastPopped] = useState<{
     id: number;
     message: string;
@@ -85,7 +113,7 @@ export const BalloonGamePage: React.FC = () => {
   } | null>(null);
 
   const balloonRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const pulseTimerRef = useRef<number | null>(null);
+  const timersRef = useRef<number[]>([]);
   const physicsRef = useRef<
     Array<{ x: number; y: number; vx: number; vy: number; initialized: boolean }>
   >(
@@ -103,7 +131,7 @@ export const BalloonGamePage: React.FC = () => {
   const allPopped = poppedCount === totalBalloons;
 
   useEffect(() => {
-    if (prefersReducedMotion) return;
+    if (prefersReducedMotion || allPopped) return;
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -162,33 +190,55 @@ export const BalloonGamePage: React.FC = () => {
     return () => {
       cancelAnimationFrame(rafId);
     };
-  }, [prefersReducedMotion]);
+  }, [prefersReducedMotion, allPopped]);
 
   useEffect(() => {
+    const timers = timersRef.current;
     return () => {
-      if (pulseTimerRef.current !== null) {
-        window.clearTimeout(pulseTimerRef.current);
+      for (const id of timers) {
+        window.clearTimeout(id);
       }
     };
   }, []);
 
   const handleBalloonClick = (index: number) => {
-    // Prevent duplicate progress counting when the same balloon is clicked again
+    // Prevent repeated clicks on already-popped or currently-bursting balloons
+    if (poppedIds.includes(index) || burstingIds.includes(index)) return;
+
+    const cfg = BALLOONS[index];
+    const el = balloonRefs.current[index];
+    const rect = el?.getBoundingClientRect();
+    const state = physicsRef.current[index];
+    const burstX = rect && rect.width > 0 ? rect.left + rect.width / 2 : state.x + 32;
+    const burstY = rect && rect.height > 0 ? rect.top + rect.height * 0.38 : state.y + 36;
+
     setPoppedIds((prev) => (prev.includes(index) ? prev : [...prev, index]));
     setLastPopped((prev) => ({
-      id: index + 1,
+      id: cfg.id,
       message: BALLOON_MESSAGES[index],
       seq: (prev?.seq ?? 0) + 1,
     }));
 
-    // Brief glow/pulse feedback on the clicked balloon without removing it
-    setPulsingIndex(index);
-    if (pulseTimerRef.current !== null) {
-      window.clearTimeout(pulseTimerRef.current);
+    if (prefersReducedMotion) {
+      return;
     }
-    pulseTimerRef.current = window.setTimeout(() => {
-      setPulsingIndex((curr) => (curr === index ? null : curr));
-    }, 650);
+
+    setBurstingIds((prev) => [...prev, index]);
+    const burstKey = `burst-${cfg.id}-${Date.now()}`;
+    setBursts((prev) => [
+      ...prev,
+      { key: burstKey, x: burstX, y: burstY, color: cfg.particleColor },
+    ]);
+
+    const t1 = window.setTimeout(() => {
+      setBurstingIds((prev) => prev.filter((id) => id !== index));
+    }, 320);
+
+    const t2 = window.setTimeout(() => {
+      setBursts((prev) => prev.filter((b) => b.key !== burstKey));
+    }, 450);
+
+    timersRef.current.push(t1, t2);
   };
 
   return (
@@ -199,8 +249,13 @@ export const BalloonGamePage: React.FC = () => {
         aria-label="Floating balloons sky"
       >
         {BALLOONS.map((balloon, idx) => {
-          const isDiscovered = poppedIds.includes(idx);
-          const isPulsing = pulsingIndex === idx;
+          const isPopped = poppedIds.includes(idx);
+          const isBursting = burstingIds.includes(idx);
+
+          // Remove from screen once burst animation completes
+          if (isPopped && !isBursting) {
+            return null;
+          }
 
           return (
             <div
@@ -226,34 +281,28 @@ export const BalloonGamePage: React.FC = () => {
             >
               <motion.button
                 type="button"
+                disabled={isBursting}
                 onClick={() => handleBalloonClick(idx)}
                 aria-label={`Pop balloon ${balloon.id}`}
                 animate={
-                  isPulsing
-                    ? { scale: [1, 1.22, 1] }
-                    : { scale: 1 }
+                  isBursting
+                    ? { scale: [1, 1.24, 0], opacity: [1, 0.95, 0] }
+                    : { scale: 1, opacity: 1 }
                 }
-                transition={{ duration: 0.45, ease: 'easeOut' }}
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.94 }}
+                transition={
+                  isBursting
+                    ? { duration: 0.28, ease: 'easeOut' }
+                    : { duration: 0.2 }
+                }
+                whileHover={isBursting ? undefined : { scale: 1.1 }}
+                whileTap={isBursting ? undefined : { scale: 0.94 }}
                 className="pointer-events-auto group flex flex-col items-center cursor-pointer focus:outline-none touch-manipulation"
               >
-                {/* Empty Realistic Rounded Helium Balloon (No numbers or text inside) */}
+                {/* Empty Realistic Rounded Helium Balloon */}
                 <div
-                  className={`${balloon.sizeClass} rounded-[50%_50%_50%_50%/44%_44%_56%_56%] bg-gradient-to-br ${balloon.gradient} relative border transition-all duration-300 ${
-                    isPulsing
-                      ? 'border-[#80CFFF] ring-4 ring-[#80CFFF]/40'
-                      : isDiscovered
-                        ? 'border-[#B9A0FF]/60 opacity-85'
-                        : 'border-white/25'
-                  }`}
-                  style={{
-                    boxShadow: isPulsing
-                      ? '0 0 32px rgba(128,207,255,0.85)'
-                      : `0 10px 26px ${balloon.glow}`,
-                  }}
+                  className={`${balloon.sizeClass} rounded-[50%_50%_50%_50%/44%_44%_56%_56%] bg-gradient-to-br ${balloon.gradient} relative border border-white/25`}
+                  style={{ boxShadow: `0 10px 26px ${balloon.glow}` }}
                 >
-                  {/* Glossy Reflections */}
                   <div className="absolute top-2.5 left-2.5 w-2.5 h-5 sm:w-3 sm:h-6 rounded-full bg-white/35 rotate-[-22deg] pointer-events-none" />
                   <div className="absolute top-5 left-5 w-1 h-1.5 rounded-full bg-white/40 pointer-events-none" />
                 </div>
@@ -279,6 +328,46 @@ export const BalloonGamePage: React.FC = () => {
             </div>
           );
         })}
+
+        {/* Outward Pop Burst Particles & Sparkles */}
+        {bursts.map((burst) => (
+          <div
+            key={burst.key}
+            data-testid="balloon-burst-effect"
+            style={{ left: `${burst.x}px`, top: `${burst.y}px` }}
+            className="fixed pointer-events-none -translate-x-1/2 -translate-y-1/2"
+            aria-hidden="true"
+          >
+            {/* Soft flash ring */}
+            <motion.div
+              initial={{ scale: 0.3, opacity: 0.85 }}
+              animate={{ scale: 1.9, opacity: 0 }}
+              transition={{ duration: 0.38, ease: 'easeOut' }}
+              className="w-14 h-14 rounded-full border-2 border-[#80CFFF]/70"
+            />
+            {BURST_ANGLES.map((angle, i) => {
+              const rad = (angle * Math.PI) / 180;
+              const dist = 36 + (i % 3) * 14;
+              const px = Math.cos(rad) * dist;
+              const py = Math.sin(rad) * dist;
+              const dotColor = i % 2 === 0 ? burst.color : '#B9A0FF';
+
+              return (
+                <motion.span
+                  key={i}
+                  initial={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+                  animate={{ x: px, y: py, scale: 0, opacity: 0 }}
+                  transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                  className="absolute left-1/2 top-1/2 w-2 h-2 rounded-full"
+                  style={{
+                    backgroundColor: dotColor,
+                    boxShadow: `0 0 8px ${dotColor}`,
+                  }}
+                />
+              );
+            })}
+          </div>
+        ))}
       </div>
 
       {/* Reserved Central UI Area (z-30 — balloons float behind and never cover text) */}

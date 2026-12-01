@@ -10,6 +10,7 @@ import {
   Mail,
   Music,
   Settings,
+  Sparkles,
 } from 'lucide-react';
 import { ASSET_SLOTS } from '../config/assets';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -21,6 +22,7 @@ import { BackgroundMusicManager } from './BackgroundMusicManager';
 import { GalleryManager } from './GalleryManager';
 import { MessageManager } from './MessageManager';
 import { SpecialGiftManager } from './SpecialGiftManager';
+import { WishManager } from './WishManager';
 
 type AdminTab =
   | 'overview'
@@ -31,6 +33,7 @@ type AdminTab =
   | 'audio'
   | 'music'
   | 'messages'
+  | 'wishes'
   | 'settings';
 
 export const AdminDashboard: React.FC = () => {
@@ -86,6 +89,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'gift', label: 'Personal Gift (Screen 07)', icon: <Gift className="w-4 h-4" /> },
     { id: 'audio', label: 'Voice Note (Screen 07)', icon: <Music className="w-4 h-4" /> },
     { id: 'messages', label: 'Secret Messages', icon: <Mail className="w-4 h-4" /> },
+    { id: 'wishes', label: 'Wish Manager', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'settings', label: 'Settings & Backup', icon: <Settings className="w-4 h-4" /> },
   ];
 
@@ -158,7 +162,7 @@ export const AdminDashboard: React.FC = () => {
                 <p className="text-xs uppercase tracking-widest text-[#B9A0FF] mb-2">
                   Journey Screens
                 </p>
-                <p className="font-display text-3xl text-[#F4F2FF]">16 Ready</p>
+                <p className="font-display text-3xl text-[#F4F2FF]">19 Ready</p>
               </div>
               <div className="cosmic-card rounded-2xl p-6">
                 <p className="text-xs uppercase tracking-widest text-[#80CFFF] mb-2">
@@ -186,6 +190,7 @@ export const AdminDashboard: React.FC = () => {
             <AssetManager assets={assets} onRefresh={loadAssets} filterSection="audio" />
           )}
           {activeTab === 'messages' && <MessageManager />}
+          {activeTab === 'wishes' && <WishManager />}
           {activeTab === 'settings' && (
             <div className="cosmic-card rounded-2xl p-6 space-y-3 text-sm text-[#B9B5D0]">
               <h2 className="font-display text-xl text-[#F4F2FF]">Birthday &amp; Security Settings</h2>

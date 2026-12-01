@@ -57,8 +57,15 @@ export const JourneyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     (nextStage: StageId) => {
       if (isTransitioning) return;
 
-      // Enforce sequential gating: cannot jump to special-photo-gift or final-reveal without finalToken
-      if ((nextStage === 'special-photo-gift' || nextStage === 'final-reveal') && !finalToken) {
+      // Enforce sequential gating: cannot jump to post-password stages without finalToken
+      if (
+        (nextStage === 'special-photo-gift' ||
+          nextStage === 'constellation' ||
+          nextStage === 'treasure-hunt' ||
+          nextStage === 'make-a-wish' ||
+          nextStage === 'final-reveal') &&
+        !finalToken
+      ) {
         return;
       }
 

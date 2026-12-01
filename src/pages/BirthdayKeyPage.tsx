@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { KeyRound, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
 import { CosmicHeart } from '../components/common/CosmicHeart';
+import { CinematicScene, VolumetricBeam } from '../components/transitions/CinematicCamera';
 import { useJourney } from '../context/JourneyContext';
 import { birthdayKeySchema } from '../lib/validations';
 import { validateBirthdayKey } from '../services/journeyService';
@@ -40,12 +41,14 @@ export const BirthdayKeyPage: React.FC = () => {
   };
 
   return (
-    <section className="relative min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
+    <section className="relative min-h-screen flex items-center justify-center px-4 py-12 overflow-hidden">
+      <VolumetricBeam color="blue" />
+      <CinematicScene shot="push-in" className="w-full max-w-md">
       <motion.div
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6 }}
-        className="w-full max-w-md cosmic-card rounded-2xl p-7 sm:p-9 text-center relative overflow-hidden"
+        className="w-full cosmic-card rounded-2xl p-7 sm:p-9 text-center relative overflow-hidden"
       >
         <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-[#101333] border border-[#80CFFF]/30 flex items-center justify-center shadow-[0_0_24px_rgba(128,207,255,0.2)]">
           <KeyRound className="w-7 h-7 text-[#80CFFF]" />
@@ -116,6 +119,7 @@ export const BirthdayKeyPage: React.FC = () => {
           <CosmicHeart variant="purple" size={12} />
         </div>
       </motion.div>
+      </CinematicScene>
     </section>
   );
 };

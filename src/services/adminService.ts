@@ -8,6 +8,7 @@ import type {
   SecretMessage,
   StageId,
   UploadRecord,
+  VisitorWish,
 } from '../types';
 
 export async function verifyAdminSession(): Promise<{
@@ -475,4 +476,33 @@ export async function deleteGalleryPhoto(photo: GalleryPhoto): Promise<void> {
   if (photo.asset_id) {
     await supabase.from('assets').delete().eq('id', photo.asset_id);
   }
+}
+
+export async function fetchVisitorWishesAdmin(): Promise<VisitorWish[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase
+    .from('visitor_wishes')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as VisitorWish[];
+}
+
+export async function markVisitorWishRead(id: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+  const { error } = await supabase
+    .from('visitor_wishes')
+    .update({ status: 'read' })
+    .eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteVisitorWish(id: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+  const { error } = await supabase.from('visitor_wishes').delete().eq('id', id);
+  if (error) throw new Error(error.message);
 }

@@ -18,9 +18,13 @@ import { SecretMessagesPage } from '../pages/SecretMessagesPage';
 import { BirthdayCakePage } from '../pages/BirthdayCakePage';
 import { FinalPasswordPage } from '../pages/FinalPasswordPage';
 import { SpecialPhotoGiftPage } from '../pages/SpecialPhotoGiftPage';
+import { ConstellationPage, CONSTELLATION_STARS } from '../pages/ConstellationPage';
+import { TreasureHuntPage, TREASURE_SYMBOLS, TREASURE_FINAL_MESSAGE } from '../pages/TreasureHuntPage';
+import { MakeAWishPage } from '../pages/MakeAWishPage';
 import { FinalRevealPage } from '../pages/FinalRevealPage';
 import { GalleryManager } from '../admin/GalleryManager';
 import { AdminLogin } from '../admin/AdminLogin';
+import { WishManager } from '../admin/WishManager';
 import { JourneyController } from '../components/transitions/JourneyController';
 import {
   HeartSplashTransition,
@@ -97,11 +101,10 @@ describe('LUSU Full-Stack Experience', () => {
       fireEvent.click(btn);
     }
 
-    // Duplicate click on balloon 1 must not increment count beyond 20 and balloon stays visible
-    fireEvent.click(screen.getByRole('button', { name: 'Pop balloon 1' }));
+    // Popped balloons are removed after burst animation (~450ms) and counter stays 20 / 20
     expect(screen.getByText('20 / 20 BALLOONS POPPED')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Pop balloon 1' })).toBeInTheDocument();
     await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Pop balloon 1' })).not.toBeInTheDocument();
       expect(screen.getByText('YAYYY! You found something special!')).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /FIND YOUR GIFT/i })).toBeInTheDocument();
@@ -109,7 +112,7 @@ describe('LUSU Full-Stack Experience', () => {
 
   it('Screen 06: renders Our Memories placeholders and opens fullscreen viewer', async () => {
     renderWithProviders(<MemoriesPage />);
-    expect(screen.getByText('OUR LITTLE WORLD')).toBeInTheDocument();
+    expect(screen.getByText('Memory Universe')).toBeInTheDocument();
     fireEvent.click(screen.getAllByText('The Day You Smiled The Brightest')[0]);
     expect(screen.getByRole('dialog', { name: /Memory viewer/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Close viewer/i }));
@@ -313,9 +316,10 @@ describe('LUSU Full-Stack Experience', () => {
     expect(validateUploadFile(wavTrack, 'bg-music')).toEqual({ valid: true });
     expect(validateUploadFile(oggTrack, 'bg-music')).toEqual({ valid: true });
 
-    expect(SCREENS).toHaveLength(16);
+    expect(SCREENS).toHaveLength(19);
+    expect(SCREENS[18].id).toBe('final-reveal');
     const musicConfig = createDefaultScreenMusicConfig();
-    expect(Object.keys(musicConfig)).toHaveLength(16);
+    expect(Object.keys(musicConfig)).toHaveLength(19);
   });
 
   it('AudioContext: persists playback on same track, crossfades different tracks, and ducks for voice note', async () => {
@@ -642,9 +646,9 @@ describe('LUSU Full-Stack Experience', () => {
     expect(document.querySelectorAll('.falling-heart-item').length).toBeGreaterThan(0);
   });
 
-  it('HeartSplashTransition: covers all 16 screens, triggers portal on navigation, avoids overlap, and cleans up', async () => {
-    // All 16 screens have tailored entrance profiles
-    expect(Object.keys(STAGE_ENTRANCE_PROFILES)).toHaveLength(16);
+  it('HeartSplashTransition: covers all 19 screens, triggers portal on navigation, avoids overlap, and cleans up', async () => {
+    // All 19 screens have tailored entrance profiles
+    expect(Object.keys(STAGE_ENTRANCE_PROFILES)).toHaveLength(19);
     for (const s of SCREENS) {
       expect(STAGE_ENTRANCE_PROFILES[s.id]).toBeDefined();
     }
@@ -665,9 +669,9 @@ describe('LUSU Full-Stack Experience', () => {
     expect(overlay2).toHaveLength(1);
     expect(overlay2[0]).toHaveAttribute('data-stage-entrance', 'final-reveal');
 
-    // After 1100ms, temporary splash cleans up
+    // After 1300ms, temporary fly-through portal cleans up
     await act(async () => {
-      vi.advanceTimersByTime(1100);
+      vi.advanceTimersByTime(1300);
     });
     expect(screen.queryByTestId('heart-splash-overlay')).not.toBeInTheDocument();
     vi.useRealTimers();
@@ -677,5 +681,120 @@ describe('LUSU Full-Stack Experience', () => {
     render(<AdminLogin onSuccess={vi.fn()} />);
     expect(document.querySelectorAll('.falling-heart-item')).toHaveLength(0);
     expect(screen.queryByTestId('heart-splash-overlay')).not.toBeInTheDocument();
+  });
+
+  it('Screen 16 (Constellation): discovers all 7 stars without duplicate counting and reveals continue', () => {
+    renderWithProviders(<ConstellationPage />);
+    expect(screen.getByText(/0 \/ 7 Stars Discovered/i)).toBeInTheDocument();
+
+    for (const star of CONSTELLATION_STARS) {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(star.title, 'i') }));
+    }
+    // Duplicate click on first star must keep count at 7 / 7
+    fireEvent.click(
+      screen.getByRole('button', { name: new RegExp(CONSTELLATION_STARS[0].title, 'i') })
+    );
+    expect(screen.getByText(/7 \/ 7 Stars Discovered/i)).toBeInTheDocument();
+    expect(screen.getByText('Our constellation is complete, Mozhi!')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /CONTINUE/i })).toBeInTheDocument();
+  });
+
+  it('Screen 17 (Treasure Hunt): finds all 5 symbols without duplicate counting and opens chest', async () => {
+    renderWithProviders(<TreasureHuntPage />);
+    expect(screen.getByText(/0 \/ 5 Symbols Found/i)).toBeInTheDocument();
+    expect(screen.queryByText(TREASURE_FINAL_MESSAGE)).not.toBeInTheDocument();
+
+    for (const sym of TREASURE_SYMBOLS) {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(sym.name, 'i') }));
+    }
+    fireEvent.click(
+      screen.getByRole('button', { name: new RegExp(TREASURE_SYMBOLS[0].name, 'i') })
+    );
+    expect(screen.getByText(/5 \/ 5 Symbols Found/i)).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(screen.getByText(TREASURE_FINAL_MESSAGE)).toBeInTheDocument();
+      },
+      { timeout: 2500 }
+    );
+    expect(screen.getByRole('button', { name: /CONTINUE/i })).toBeInTheDocument();
+  });
+
+  it('Screen 18 (Make a Wish): saves wish to Supabase, prevents duplicates, and handles errors', async () => {
+    const wishSpy = vi
+      .spyOn(journeyService, 'submitVisitorWish')
+      .mockResolvedValueOnce({ ok: false, error: 'Database temporarily unavailable' })
+      .mockResolvedValueOnce({ ok: true, id: 'wish-123' });
+
+    renderWithProviders(<MakeAWishPage />);
+    expect(screen.getByText('Make a Wish')).toBeInTheDocument();
+
+    const input = screen.getByPlaceholderText('Type your wish here...');
+    fireEvent.change(input, { target: { value: 'Always happy together!' } });
+    const submitBtn = screen.getByRole('button', { name: /Make My Wish/i });
+
+    // First attempt fails -> shows error, does NOT show success
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Database temporarily unavailable');
+    });
+    expect(screen.queryByText('Your wish is now among the stars! ✨')).not.toBeInTheDocument();
+
+    // Second attempt succeeds -> triggers animation once & shows success
+    fireEvent.click(screen.getByRole('button', { name: /Make My Wish/i }));
+    await waitFor(
+      () => {
+        expect(screen.getByText('Your wish is now among the stars! ✨')).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+    expect(wishSpy).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: /CONTINUE TO FINAL REVEAL/i })).toBeInTheDocument();
+  });
+
+  it('Admin WishManager: lists wishes newest-first, views details, marks read, and confirms delete', async () => {
+    vi.spyOn(adminService, 'fetchVisitorWishesAdmin').mockResolvedValueOnce([
+      {
+        id: 'w-old',
+        wish_message: 'Older wish',
+        status: 'read',
+        created_at: '2026-12-01T10:00:00Z',
+      },
+      {
+        id: 'w-new',
+        wish_message: 'Newest birthday wish for Mozhi',
+        status: 'new',
+        created_at: '2026-12-01T12:00:00Z',
+      },
+    ]);
+    const readSpy = vi.spyOn(adminService, 'markVisitorWishRead').mockResolvedValueOnce();
+    const deleteSpy = vi.spyOn(adminService, 'deleteVisitorWish').mockResolvedValueOnce();
+
+    render(<WishManager />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Newest birthday wish for Mozhi')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Total Wishes').nextSibling).toHaveTextContent('2');
+    expect(screen.getByText('New Wishes').nextSibling).toHaveTextContent('1');
+
+    // View details modal
+    fireEvent.click(screen.getAllByRole('button', { name: /View/i })[0]);
+    expect(screen.getByRole('dialog', { name: /Wish details/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Close wish details/i }));
+
+    // Mark as read
+    fireEvent.click(screen.getByRole('button', { name: /Mark as Read/i }));
+    await waitFor(() => {
+      expect(readSpy).toHaveBeenCalledWith('w-new');
+    });
+
+    // Delete requires confirmation
+    fireEvent.click(screen.getByRole('button', { name: /Delete wish w-new/i }));
+    expect(deleteSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Delete/i }));
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith('w-new');
+    });
   });
 });

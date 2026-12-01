@@ -81,3 +81,48 @@ export async function fetchSecretMessages(): Promise<SecretMessage[]> {
 
   return data as SecretMessage[];
 }
+
+export interface SubmitWishResult {
+  ok: boolean;
+  id?: string;
+  error?: string;
+  rateLimited?: boolean;
+}
+
+export async function submitVisitorWish(wishMessage: string): Promise<SubmitWishResult> {
+  const trimmed = wishMessage.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Please write your birthday wish first.' };
+  }
+  if (trimmed.length > 500) {
+    return { ok: false, error: 'Your wish must be 500 characters or fewer.' };
+  }
+
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      ok: false,
+      error: 'Could not reach the stars right now. Please try again in a moment.',
+    };
+  }
+
+  const { data, error } = await supabase.functions.invoke<SubmitWishResult>('submit-wish', {
+    body: { wishMessage: trimmed },
+  });
+
+  if (error) {
+    return {
+      ok: false,
+      error: 'Could not save your wish right now. Please try again in a moment.',
+    };
+  }
+
+  if (!data?.ok) {
+    return {
+      ok: false,
+      rateLimited: data?.rateLimited,
+      error: data?.error ?? 'Could not save your wish right now. Please try again in a moment.',
+    };
+  }
+
+  return { ok: true, id: data.id };
+}

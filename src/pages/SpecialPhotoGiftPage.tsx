@@ -62,7 +62,7 @@ export const SpecialPhotoGiftPage: React.FC<SpecialPhotoGiftPageProps> = ({
       onPreviewContinue?.();
       return;
     }
-    advanceTo('final-reveal');
+    advanceTo('constellation');
   };
 
   return (

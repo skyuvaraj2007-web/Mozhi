@@ -23,7 +23,10 @@ export const SCREENS: readonly ScreenDefinition[] = [
   { id: 'final-gift', number: 13, name: 'Final Secret Gift' },
   { id: 'final-password', number: 14, name: 'Final Password' },
   { id: 'special-photo-gift', number: 15, name: 'Special Photo Gift Reveal' },
-  { id: 'final-reveal', number: 16, name: 'Final Reveal' },
+  { id: 'constellation', number: 16, name: 'Interactive Constellation' },
+  { id: 'treasure-hunt', number: 17, name: 'Hidden Treasure Hunt' },
+  { id: 'make-a-wish', number: 18, name: 'Make a Wish' },
+  { id: 'final-reveal', number: 19, name: 'Final Reveal' },
 ] as const;
 
 export const STAGE_ORDER: readonly StageId[] = SCREENS.map((s) => s.id);

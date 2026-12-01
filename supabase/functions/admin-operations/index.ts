@@ -21,6 +21,9 @@ const AUTHORIZED_SCREEN_IDS = new Set([
   'final-gift',
   'final-password',
   'special-photo-gift',
+  'constellation',
+  'treasure-hunt',
+  'make-a-wish',
   'final-reveal',
 ]);
 
