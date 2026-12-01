@@ -13,7 +13,7 @@ export const SCREENS: readonly ScreenDefinition[] = [
   { id: 'birthday-reveal', number: 3, name: 'Birthday Grand Reveal' },
   { id: 'little-gift', number: 4, name: 'Little Surprise' },
   { id: 'balloon-game', number: 5, name: 'Balloon Pop Game' },
-  { id: 'memories', number: 6, name: 'Our Memories' },
+  { id: 'memories', number: 6, name: 'Memory Universe' },
   { id: 'personal-gift', number: 7, name: 'Personal Surprise Gift' },
   { id: 'tea-corner', number: 8, name: "The Tea Lover's Corner" },
   { id: 'nicknames', number: 9, name: 'Cute Names' },

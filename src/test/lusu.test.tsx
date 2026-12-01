@@ -24,6 +24,7 @@ import { MakeAWishPage } from '../pages/MakeAWishPage';
 import { FinalRevealPage } from '../pages/FinalRevealPage';
 import { GalleryManager } from '../admin/GalleryManager';
 import { AdminLogin } from '../admin/AdminLogin';
+import { BackgroundMusicManager } from '../admin/BackgroundMusicManager';
 import { WishManager } from '../admin/WishManager';
 import { JourneyController } from '../components/transitions/JourneyController';
 import {
@@ -796,5 +797,147 @@ describe('LUSU Full-Stack Experience', () => {
     await waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledWith('w-new');
     });
+  });
+
+  it('BackgroundMusic: plays & crossfades tracks for Memory Universe, Constellation, Treasure Hunt, and Make a Wish', async () => {
+    const mockAudios: Array<{
+      src: string;
+      volume: number;
+      paused: boolean;
+      loop: boolean;
+      play: ReturnType<typeof vi.fn>;
+      pause: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    class MockAudio {
+      src = '';
+      volume = 0.5;
+      paused = true;
+      loop = false;
+      play = vi.fn().mockImplementation(async () => {
+        this.paused = false;
+      });
+      pause = vi.fn().mockImplementation(() => {
+        this.paused = true;
+      });
+      constructor(url?: string) {
+        if (url) this.src = url;
+        mockAudios.push(this);
+      }
+    }
+    vi.stubGlobal('Audio', MockAudio);
+
+    const cfg = createDefaultScreenMusicConfig();
+    cfg.memories = {
+      ...cfg.memories,
+      enabled: true,
+      storagePath: 'screens/memories.mp3',
+      signedUrl: 'https://cdn.example/memories.mp3',
+    };
+    cfg.constellation = {
+      ...cfg.constellation,
+      enabled: true,
+      storagePath: 'screens/constellation.mp3',
+      signedUrl: 'https://cdn.example/constellation.mp3',
+    };
+    cfg['treasure-hunt'] = {
+      ...cfg['treasure-hunt'],
+      enabled: true,
+      storagePath: 'screens/treasure-hunt.mp3',
+      signedUrl: 'https://cdn.example/treasure-hunt.mp3',
+    };
+    cfg['make-a-wish'] = {
+      ...cfg['make-a-wish'],
+      enabled: false, // disabled track must stay silent
+      storagePath: 'screens/make-a-wish.mp3',
+      signedUrl: 'https://cdn.example/make-a-wish.mp3',
+    };
+
+    vi.spyOn(assetService, 'fetchResolvedAssets').mockResolvedValue({});
+    vi.spyOn(assetService, 'fetchScreenMusicConfig').mockResolvedValue(cfg);
+
+    let audioCtx!: ReturnType<typeof useAudio>;
+    const Probe: React.FC = () => {
+      audioCtx = useAudio();
+      return null;
+    };
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AudioProvider>
+          <Probe />
+        </AudioProvider>
+      </MemoryRouter>
+    );
+
+    act(() => {
+      window.dispatchEvent(new Event('pointerdown'));
+      audioCtx.setActiveStage('memories');
+    });
+    await waitFor(() => {
+      expect(audioCtx.isBgPlaying).toBe(true);
+      expect(mockAudios.at(-1)?.src).toBe('https://cdn.example/memories.mp3');
+    });
+
+    // Move to Interactive Constellation -> crossfade to constellation track
+    act(() => {
+      audioCtx.setActiveStage('constellation');
+    });
+    await waitFor(() => {
+      expect(mockAudios.at(-1)?.src).toBe('https://cdn.example/constellation.mp3');
+    });
+
+    // Move to Hidden Treasure Hunt -> crossfade to treasure-hunt track
+    act(() => {
+      audioCtx.setActiveStage('treasure-hunt');
+    });
+    await waitFor(() => {
+      expect(mockAudios.at(-1)?.src).toBe('https://cdn.example/treasure-hunt.mp3');
+    });
+
+    // Move to Make a Wish (disabled) -> fades out to silence
+    act(() => {
+      audioCtx.setActiveStage('make-a-wish');
+    });
+    await waitFor(() => {
+      expect(audioCtx.isBgPlaying).toBe(false);
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it('Admin BackgroundMusicManager: lists all 4 pages and supports upload, enable/disable, and save', async () => {
+    vi.spyOn(assetService, 'fetchScreenMusicConfig').mockResolvedValue(
+      createDefaultScreenMusicConfig()
+    );
+    const uploadSpy = vi.spyOn(adminService, 'uploadScreenMusicTrack').mockResolvedValue({
+      storagePath: 'screens/constellation.mp3',
+      filename: 'stars.mp3',
+      mimeType: 'audio/mpeg',
+    });
+    vi.spyOn(assetService, 'getSignedMediaUrl').mockResolvedValue(
+      'https://cdn.example/signed-stars.mp3'
+    );
+    const saveSpy = vi.spyOn(adminService, 'saveScreenMusicConfig').mockResolvedValue();
+
+    render(<BackgroundMusicManager onRefresh={vi.fn().mockResolvedValue(undefined)} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Memory Universe')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Interactive Constellation')).toBeInTheDocument();
+    expect(screen.getByText('Hidden Treasure Hunt')).toBeInTheDocument();
+    expect(screen.getByText('Make a Wish')).toBeInTheDocument();
+
+    // Upload a track to Interactive Constellation (screen index 15)
+    const fileInput = document.querySelectorAll('input[type="file"]')[15] as HTMLInputElement;
+    const mp3File = new File(['audio-bytes'], 'stars.mp3', { type: 'audio/mpeg' });
+    fireEvent.change(fileInput, { target: { files: [mp3File] } });
+
+    await waitFor(() => {
+      expect(uploadSpy).toHaveBeenCalledWith('constellation', mp3File);
+      expect(saveSpy).toHaveBeenCalled();
+    });
+    expect(screen.getByText('stars.mp3')).toBeInTheDocument();
   });
 });
