@@ -11,22 +11,36 @@ import type { GalleryPhoto } from '../types';
 export const MemoriesPage: React.FC = () => {
   const { advanceTo } = useJourney();
   const [photos, setPhotos] = useState<GalleryPhoto[]>(DEFAULT_GALLERY_PLACEHOLDERS);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
   useEffect(() => {
     let mounted = true;
-    const loadPhotos = () => {
+    const loadPhotos = (showSpinner = false) => {
+      if (showSpinner) setIsLoading(true);
       fetchGalleryPhotos()
         .then((list) => {
-          if (mounted && list.length > 0) setPhotos(list);
+          if (!mounted) return;
+          setLoadError(null);
+          if (list.length > 0) {
+            setPhotos(list);
+          } else {
+            setPhotos(DEFAULT_GALLERY_PLACEHOLDERS);
+          }
         })
         .catch(() => {
-          // Keep existing photos/placeholders if refresh fails
+          if (mounted) {
+            setLoadError('Could not refresh memories right now.');
+          }
+        })
+        .finally(() => {
+          if (mounted && showSpinner) setIsLoading(false);
         });
     };
 
-    loadPhotos();
-    const refreshTimer = window.setInterval(loadPhotos, 45 * 60 * 1000);
+    loadPhotos(true);
+    const refreshTimer = window.setInterval(() => loadPhotos(false), 45 * 60 * 1000);
     return () => {
       mounted = false;
       window.clearInterval(refreshTimer);
@@ -70,8 +84,19 @@ export const MemoriesPage: React.FC = () => {
         </p>
       </div>
 
+      {/* Error / Loading Status */}
+      {loadError && (
+        <p role="status" className="text-center text-xs text-[#80CFFF] mb-6">
+          {loadError}
+        </p>
+      )}
+
       {/* Polaroid Gallery Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7 mb-12">
+      <div
+        className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7 mb-12 transition-opacity ${
+          isLoading ? 'opacity-80' : 'opacity-100'
+        }`}
+      >
         {photos.map((photo, idx) => (
           <motion.button
             key={photo.id}

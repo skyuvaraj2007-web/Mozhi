@@ -3,8 +3,29 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import { GalaxyBackground } from '../layout/GalaxyBackground';
 import { TopBar } from '../layout/TopBar';
+import { STAGE_ORDER } from '../../config/assets';
 import { useAudio } from '../../context/AudioContext';
 import { useJourney } from '../../context/JourneyContext';
+import type { StageId } from '../../types';
+
+const stageImporters: Record<StageId, () => Promise<unknown>> = {
+  welcome: () => import('../../pages/WelcomePage'),
+  'birthday-key': () => import('../../pages/BirthdayKeyPage'),
+  'birthday-reveal': () => import('../../pages/BirthdayRevealPage'),
+  'little-gift': () => import('../../pages/LittleGiftPage'),
+  'balloon-game': () => import('../../pages/BalloonGamePage'),
+  memories: () => import('../../pages/MemoriesPage'),
+  'personal-gift': () => import('../../pages/PersonalGiftPage'),
+  'tea-corner': () => import('../../pages/TeaCornerPage'),
+  nicknames: () => import('../../pages/NicknamesPage'),
+  poetry: () => import('../../pages/PoetryPage'),
+  'secret-messages': () => import('../../pages/SecretMessagesPage'),
+  'birthday-cake': () => import('../../pages/BirthdayCakePage'),
+  'final-gift': () => import('../../pages/FinalGiftPage'),
+  'final-password': () => import('../../pages/FinalPasswordPage'),
+  'special-photo-gift': () => import('../../pages/SpecialPhotoGiftPage'),
+  'final-reveal': () => import('../../pages/FinalRevealPage'),
+};
 
 const WelcomePage = lazy(() =>
   import('../../pages/WelcomePage').then((m) => ({ default: m.WelcomePage }))
@@ -67,6 +88,15 @@ export const JourneyController: React.FC = () => {
 
   useEffect(() => {
     setActiveStage(currentStage);
+
+    // Preload the next screen's JS chunk to prevent transition flicker
+    const idx = STAGE_ORDER.indexOf(currentStage);
+    const nextStage = idx >= 0 && idx + 1 < STAGE_ORDER.length ? STAGE_ORDER[idx + 1] : null;
+    if (nextStage) {
+      void stageImporters[nextStage]().catch(() => {
+        // Ignore chunk preload error
+      });
+    }
   }, [currentStage, setActiveStage]);
 
   const renderStage = () => {
@@ -108,6 +138,7 @@ export const JourneyController: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#080E2A] text-[#F4F2FF] relative overflow-x-hidden">
+      {/* Continuous galaxy backdrop & persistent top bar */}
       <GalaxyBackground />
       <TopBar />
 
@@ -116,10 +147,11 @@ export const JourneyController: React.FC = () => {
           <AnimatePresence mode="wait">
             <motion.div
               key={currentStage}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.4, ease: 'easeOut' }}
+              initial={{ opacity: 0, y: 18, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -14, scale: 1.012 }}
+              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+              className="will-change-transform"
             >
               {renderStage()}
             </motion.div>

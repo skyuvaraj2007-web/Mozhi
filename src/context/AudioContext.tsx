@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { createDefaultScreenMusicConfig } from '../config/assets';
+import { createDefaultScreenMusicConfig, STAGE_ORDER } from '../config/assets';
 import {
   fetchResolvedAssets,
   fetchScreenMusicConfig,
@@ -8,7 +8,10 @@ import {
 import type { ScreenMusicConfigMap, StageId } from '../types';
 
 const VOLUME_STORAGE_KEY = 'lusu_bg_volume';
-const SIGNED_URL_REFRESH_MS = 45 * 60 * 1000; // Refresh before 1-hour (3600s) signed URL expiry
+const SIGNED_URL_REFRESH_MS = 45 * 60 * 1000; // Refresh before 1-hour signed URL expiry
+const CROSSFADE_DURATION_MS = 2500; // 2.5s cinematic crossfade between tracks
+const VOICE_FADE_DOWN_MS = 500;
+const VOICE_FADE_UP_MS = 800;
 
 interface AudioContextValue {
   isBgPlaying: boolean;
@@ -27,6 +30,17 @@ interface AudioContextValue {
 }
 
 const AudioContext = createContext<AudioContextValue | null>(null);
+
+function cleanupAudioElement(audio: HTMLAudioElement | null) {
+  if (!audio) return;
+  try {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  } catch {
+    // Ignore cleanup errors in non-browser test environments
+  }
+}
 
 export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [assets, setAssets] = useState<Record<string, ResolvedAsset>>({});
@@ -50,10 +64,60 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return 1;
   });
 
-  const bgAudioRef = useRef<HTMLAudioElement | null>(null);
+  // Persistent primary audio element + transient crossfade-out & preload elements
+  const primaryAudioRef = useRef<HTMLAudioElement | null>(null);
+  const fadingOutAudioRef = useRef<HTMLAudioElement | null>(null);
+  const preloadAudioRef = useRef<HTMLAudioElement | null>(null);
+  const fadeTimerRef = useRef<number | null>(null);
+
   const currentStoragePathRef = useRef<string | null>(null);
   const currentUrlRef = useRef<string | null>(null);
   const isVoicePlayingRef = useRef(false);
+
+  const cancelActiveFade = useCallback(() => {
+    if (fadeTimerRef.current !== null) {
+      window.clearInterval(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+    if (fadingOutAudioRef.current) {
+      cleanupAudioElement(fadingOutAudioRef.current);
+      fadingOutAudioRef.current = null;
+    }
+  }, []);
+
+  const runVolumeRamp = useCallback(
+    (
+      durationMs: number,
+      onStep: (progress: number) => void,
+      onComplete?: () => void
+    ) => {
+      if (fadeTimerRef.current !== null) {
+        window.clearInterval(fadeTimerRef.current);
+        fadeTimerRef.current = null;
+      }
+
+      if (durationMs <= 0) {
+        onStep(1);
+        onComplete?.();
+        return;
+      }
+
+      const start = Date.now();
+      fadeTimerRef.current = window.setInterval(() => {
+        const elapsed = Date.now() - start;
+        const progress = Math.min(1, elapsed / durationMs);
+        onStep(progress);
+        if (progress >= 1) {
+          if (fadeTimerRef.current !== null) {
+            window.clearInterval(fadeTimerRef.current);
+            fadeTimerRef.current = null;
+          }
+          onComplete?.();
+        }
+      }, 40);
+    },
+    []
+  );
 
   const refreshAssets = useCallback(async () => {
     try {
@@ -108,83 +172,196 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const stageVolume = stageMusic ? stageMusic.volume : 0.45;
   const effectiveVolume = Math.min(1, Math.max(0, stageVolume * visitorVolume));
 
-  // Stop previous track & load new screen track when stage or track path changes
+  // Preload the next screen's enabled music track to avoid transition silence
   useEffect(() => {
+    const idx = STAGE_ORDER.indexOf(activeStage);
+    const nextStage = idx >= 0 && idx + 1 < STAGE_ORDER.length ? STAGE_ORDER[idx + 1] : null;
+    if (!nextStage) return;
+
+    const nextMusic = screenMusicConfig[nextStage];
+    const nextUrl = nextMusic?.enabled && nextMusic?.signedUrl ? nextMusic.signedUrl : null;
+
+    if (!nextUrl || nextMusic.storagePath === stageStoragePath) {
+      return;
+    }
+
+    try {
+      const preloader = new Audio();
+      preloader.preload = 'auto';
+      preloader.src = nextUrl;
+      preloadAudioRef.current = preloader;
+    } catch {
+      // Ignore preload errors
+    }
+
+    return () => {
+      if (preloadAudioRef.current) {
+        cleanupAudioElement(preloadAudioRef.current);
+        preloadAudioRef.current = null;
+      }
+    };
+  }, [activeStage, screenMusicConfig, stageStoragePath]);
+
+  // Persistent global audio + 2.5s crossfade on track changes
+  useEffect(() => {
+    // Same underlying track (including signed URL refresh): never restart or reset currentTime
     if (
       currentStoragePathRef.current === stageStoragePath &&
-      Boolean(stageTrackUrl) === Boolean(bgAudioRef.current)
+      Boolean(stageTrackUrl) === Boolean(primaryAudioRef.current)
     ) {
-      // Same underlying track: update volume & refresh URL only if paused (never reset active playback)
-      if (bgAudioRef.current) {
-        bgAudioRef.current.volume = effectiveVolume;
-        if (stageTrackUrl && currentUrlRef.current !== stageTrackUrl && bgAudioRef.current.paused) {
-          bgAudioRef.current.src = stageTrackUrl;
-          currentUrlRef.current = stageTrackUrl;
-        }
+      if (primaryAudioRef.current && fadeTimerRef.current === null && !isVoicePlayingRef.current) {
+        primaryAudioRef.current.volume = effectiveVolume;
+      }
+      if (
+        primaryAudioRef.current &&
+        stageTrackUrl &&
+        currentUrlRef.current !== stageTrackUrl &&
+        primaryAudioRef.current.paused
+      ) {
+        primaryAudioRef.current.src = stageTrackUrl;
+        currentUrlRef.current = stageTrackUrl;
       }
       return;
     }
 
-    // Stop previous screen's track immediately (no overlapping audio)
-    if (bgAudioRef.current) {
-      bgAudioRef.current.pause();
-      bgAudioRef.current.src = '';
-      bgAudioRef.current = null;
-    }
+    // Track actually changed (different screen track, or switching to/from silence)
+    cancelActiveFade();
+
+    const oldAudio = primaryAudioRef.current;
+    const oldStartVolume = oldAudio ? oldAudio.volume : 0;
+    const wasOldPlaying = Boolean(oldAudio && !oldAudio.paused);
+
     currentStoragePathRef.current = stageStoragePath;
     currentUrlRef.current = stageTrackUrl;
 
+    // Case 1: Transitioning to silence (no track or disabled)
     if (!stageTrackUrl) {
+      primaryAudioRef.current = null;
       setIsBgPlaying(false);
+
+      if (oldAudio && wasOldPlaying) {
+        fadingOutAudioRef.current = oldAudio;
+        runVolumeRamp(
+          1500,
+          (progress) => {
+            if (fadingOutAudioRef.current) {
+              fadingOutAudioRef.current.volume = Math.max(0, oldStartVolume * (1 - progress));
+            }
+          },
+          () => {
+            cleanupAudioElement(fadingOutAudioRef.current);
+            fadingOutAudioRef.current = null;
+          }
+        );
+      } else {
+        cleanupAudioElement(oldAudio);
+      }
       return;
     }
 
-    const audio = new Audio(stageTrackUrl);
-    audio.loop = true;
-    audio.volume = effectiveVolume;
-    bgAudioRef.current = audio;
-
-    if (hasInteracted && !isBgMuted && !isVoicePlayingRef.current) {
-      audio
-        .play()
-        .then(() => setIsBgPlaying(true))
-        .catch(() => setIsBgPlaying(false));
-    } else {
-      setIsBgPlaying(false);
+    // Case 2: Transitioning to a new track (with 2.5s crossfade if old track was playing)
+    if (!primaryAudioRef.current || wasOldPlaying) {
+      // Move old playing audio to fadingOutAudioRef and create persistent primary for new track
+      if (oldAudio && wasOldPlaying) {
+        fadingOutAudioRef.current = oldAudio;
+      } else {
+        cleanupAudioElement(oldAudio);
+      }
+      primaryAudioRef.current = new Audio();
     }
 
-    return () => {
-      // Cleanup on unmount
-    };
-  }, [stageStoragePath, stageTrackUrl, effectiveVolume, hasInteracted, isBgMuted]);
+    const nextAudio = primaryAudioRef.current;
+    nextAudio.src = stageTrackUrl;
+    nextAudio.loop = true;
+
+    const shouldPlayNow = hasInteracted && !isBgMuted && !isVoicePlayingRef.current;
+
+    if (!shouldPlayNow) {
+      nextAudio.volume = effectiveVolume;
+      setIsBgPlaying(false);
+      if (fadingOutAudioRef.current) {
+        cleanupAudioElement(fadingOutAudioRef.current);
+        fadingOutAudioRef.current = null;
+      }
+      return;
+    }
+
+    nextAudio.volume = 0;
+    nextAudio
+      .play()
+      .then(() => {
+        setIsBgPlaying(true);
+        const fadeDuration = fadingOutAudioRef.current ? CROSSFADE_DURATION_MS : 1200;
+        runVolumeRamp(
+          fadeDuration,
+          (progress) => {
+            if (primaryAudioRef.current === nextAudio && !isVoicePlayingRef.current) {
+              nextAudio.volume = Math.min(1, effectiveVolume * progress);
+            }
+            if (fadingOutAudioRef.current) {
+              fadingOutAudioRef.current.volume = Math.max(0, oldStartVolume * (1 - progress));
+            }
+          },
+          () => {
+            if (fadingOutAudioRef.current) {
+              cleanupAudioElement(fadingOutAudioRef.current);
+              fadingOutAudioRef.current = null;
+            }
+          }
+        );
+      })
+      .catch(() => {
+        setIsBgPlaying(false);
+        if (fadingOutAudioRef.current) {
+          cleanupAudioElement(fadingOutAudioRef.current);
+          fadingOutAudioRef.current = null;
+        }
+      });
+  }, [
+    stageStoragePath,
+    stageTrackUrl,
+    effectiveVolume,
+    hasInteracted,
+    isBgMuted,
+    cancelActiveFade,
+    runVolumeRamp,
+  ]);
 
   // Start playback once visitor interacts if not muted and track is loaded
   useEffect(() => {
-    const audio = bgAudioRef.current;
+    const audio = primaryAudioRef.current;
     if (!audio || !stageTrackUrl) return;
-    audio.volume = effectiveVolume;
 
     if (hasInteracted && !isBgMuted && !isVoicePlayingRef.current && audio.paused) {
+      audio.volume = 0;
       audio
         .play()
-        .then(() => setIsBgPlaying(true))
+        .then(() => {
+          setIsBgPlaying(true);
+          runVolumeRamp(1000, (p) => {
+            if (primaryAudioRef.current === audio && !isVoicePlayingRef.current) {
+              audio.volume = Math.min(1, effectiveVolume * p);
+            }
+          });
+        })
         .catch(() => setIsBgPlaying(false));
     }
-  }, [hasInteracted, isBgMuted, stageTrackUrl, effectiveVolume]);
+  }, [hasInteracted, isBgMuted, stageTrackUrl, effectiveVolume, runVolumeRamp]);
 
-  // Ensure audio stops on provider unmount
+  // Clean up all audio resources on provider unmount
   useEffect(() => {
     return () => {
-      if (bgAudioRef.current) {
-        bgAudioRef.current.pause();
-        bgAudioRef.current = null;
-      }
+      cancelActiveFade();
+      cleanupAudioElement(primaryAudioRef.current);
+      primaryAudioRef.current = null;
+      cleanupAudioElement(preloadAudioRef.current);
+      preloadAudioRef.current = null;
     };
-  }, []);
+  }, [cancelActiveFade]);
 
   const toggleBgMusic = useCallback(() => {
     setHasInteracted(true);
-    const audio = bgAudioRef.current;
+    const audio = primaryAudioRef.current;
     if (!audio || !stageTrackUrl) {
       setIsBgMuted((prev) => !prev);
       setIsBgPlaying(false);
@@ -192,39 +369,62 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     if (isBgPlaying || !isBgMuted) {
+      cancelActiveFade();
       audio.pause();
       setIsBgPlaying(false);
       setIsBgMuted(true);
     } else {
       setIsBgMuted(false);
       if (!isVoicePlayingRef.current) {
+        audio.volume = effectiveVolume;
         audio
           .play()
           .then(() => setIsBgPlaying(true))
           .catch(() => setIsBgPlaying(false));
       }
     }
-  }, [isBgPlaying, isBgMuted, stageTrackUrl]);
+  }, [isBgPlaying, isBgMuted, stageTrackUrl, effectiveVolume, cancelActiveFade]);
 
   const pauseBgForVoice = useCallback(() => {
     isVoicePlayingRef.current = true;
-    const audio = bgAudioRef.current;
-    if (audio && !audio.paused) {
-      audio.pause();
-      setIsBgPlaying(false);
-    }
-  }, []);
+    const audio = primaryAudioRef.current;
+    if (!audio || audio.paused) return;
+
+    const startVol = audio.volume;
+    runVolumeRamp(
+      VOICE_FADE_DOWN_MS,
+      (p) => {
+        if (primaryAudioRef.current === audio) {
+          audio.volume = Math.max(0, startVol * (1 - p));
+        }
+      },
+      () => {
+        if (isVoicePlayingRef.current && primaryAudioRef.current === audio) {
+          audio.pause();
+          setIsBgPlaying(false);
+        }
+      }
+    );
+  }, [runVolumeRamp]);
 
   const resumeBgAfterVoice = useCallback(() => {
     isVoicePlayingRef.current = false;
-    const audio = bgAudioRef.current;
+    const audio = primaryAudioRef.current;
     if (audio && stageTrackUrl && hasInteracted && !isBgMuted) {
+      audio.volume = 0;
       audio
         .play()
-        .then(() => setIsBgPlaying(true))
+        .then(() => {
+          setIsBgPlaying(true);
+          runVolumeRamp(VOICE_FADE_UP_MS, (p) => {
+            if (!isVoicePlayingRef.current && primaryAudioRef.current === audio) {
+              audio.volume = Math.min(1, effectiveVolume * p);
+            }
+          });
+        })
         .catch(() => setIsBgPlaying(false));
     }
-  }, [stageTrackUrl, hasInteracted, isBgMuted]);
+  }, [stageTrackUrl, hasInteracted, isBgMuted, effectiveVolume, runVolumeRamp]);
 
   return (
     <AudioContext.Provider

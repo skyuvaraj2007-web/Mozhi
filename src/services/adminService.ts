@@ -1,7 +1,9 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { validateUploadFile } from '../lib/validations';
+import { getSignedMediaUrl } from './assetService';
 import type {
   AssetSlotConfig,
+  GalleryPhoto,
   ScreenMusicConfigMap,
   SecretMessage,
   StageId,
@@ -306,4 +308,171 @@ export async function fetchUploadHistory(): Promise<UploadRecord[]> {
     .limit(20);
   if (error) return [];
   return (data ?? []) as UploadRecord[];
+}
+
+export async function fetchAllGalleryPhotosAdmin(): Promise<GalleryPhoto[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase
+    .from('gallery_photos')
+    .select('*, asset:assets(*)')
+    .order('display_order', { ascending: true });
+
+  if (error) throw new Error(error.message);
+
+  const rows = (data ?? []) as GalleryPhoto[];
+  return Promise.all(
+    rows.map(async (photo) => {
+      const signedUrl = photo.asset?.storage_path
+        ? await getSignedMediaUrl('lusu-assets', photo.asset.storage_path)
+        : null;
+      return {
+        ...photo,
+        asset: photo.asset ? { ...photo.asset, signedUrl } : null,
+      };
+    })
+  );
+}
+
+export async function uploadDynamicGalleryPhoto(
+  file: File,
+  caption: string,
+  displayOrder: number,
+  onProgress?: (pct: number) => void
+): Promise<GalleryPhoto> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const validation = validateUploadFile(file, 'image');
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
+  onProgress?.(15);
+
+  const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+  const uniqueId =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const storagePath = `gallery/${Date.now()}-${uniqueId}.${ext}`;
+  const assetKey = `MEMORY_GALLERY_${uniqueId.replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from('lusu-assets')
+    .upload(storagePath, file, {
+      cacheControl: '3600',
+      upsert: false,
+      contentType: file.type,
+    });
+
+  if (uploadError) {
+    throw new Error(`Storage upload failed: ${uploadError.message}`);
+  }
+
+  onProgress?.(60);
+
+  const cleanCaption = caption.trim() || null;
+  const { data: assetRow, error: assetErr } = await supabase
+    .from('assets')
+    .insert({
+      asset_key: assetKey,
+      section: 'gallery',
+      filename: file.name,
+      storage_path: storagePath,
+      mime_type: file.type || 'image/jpeg',
+      file_size: file.size,
+      alt_text: cleanCaption || 'LUSU Memory Photo',
+      is_active: true,
+    })
+    .select('*')
+    .single();
+
+  if (assetErr || !assetRow) {
+    await supabase.storage.from('lusu-assets').remove([storagePath]);
+    throw new Error(`Asset registration failed: ${assetErr?.message || 'Unknown error'}`);
+  }
+
+  onProgress?.(85);
+
+  const { data: photoRow, error: photoErr } = await supabase
+    .from('gallery_photos')
+    .insert({
+      asset_id: assetRow.id,
+      caption: cleanCaption,
+      display_order: displayOrder,
+      is_active: true,
+    })
+    .select('*, asset:assets(*)')
+    .single();
+
+  if (photoErr || !photoRow) {
+    await supabase.from('assets').delete().eq('id', assetRow.id);
+    await supabase.storage.from('lusu-assets').remove([storagePath]);
+    throw new Error(`Gallery entry failed: ${photoErr?.message || 'Unknown error'}`);
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  await supabase.from('upload_records').insert({
+    asset_key: assetKey,
+    filename: file.name,
+    storage_path: storagePath,
+    mime_type: file.type || 'image/jpeg',
+    file_size: file.size,
+    uploaded_by: user?.id ?? null,
+  });
+
+  onProgress?.(100);
+
+  const signedUrl = await getSignedMediaUrl('lusu-assets', storagePath);
+  const typedPhoto = photoRow as GalleryPhoto;
+  return {
+    ...typedPhoto,
+    asset: typedPhoto.asset ? { ...typedPhoto.asset, signedUrl } : null,
+  };
+}
+
+export async function updateGalleryPhoto(
+  id: string,
+  updates: { caption?: string | null; is_active?: boolean; display_order?: number }
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+  const { error } = await supabase.from('gallery_photos').update(updates).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function reorderGalleryPhotos(orderedIds: string[]): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+  await Promise.all(
+    orderedIds.map(async (id, idx) => {
+      const { error } = await supabase!
+        .from('gallery_photos')
+        .update({ display_order: idx + 1 })
+        .eq('id', id);
+      if (error) throw new Error(error.message);
+    })
+  );
+}
+
+export async function deleteGalleryPhoto(photo: GalleryPhoto): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  if (photo.asset?.storage_path) {
+    await supabase.storage.from('lusu-assets').remove([photo.asset.storage_path]);
+  }
+
+  const { error } = await supabase.from('gallery_photos').delete().eq('id', photo.id);
+  if (error) throw new Error(error.message);
+
+  if (photo.asset_id) {
+    await supabase.from('assets').delete().eq('id', photo.asset_id);
+  }
 }

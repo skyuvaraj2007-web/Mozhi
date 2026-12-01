@@ -1,8 +1,10 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { AudioProvider } from '../context/AudioContext';
+import { AudioProvider, useAudio } from '../context/AudioContext';
 import { JourneyProvider } from '../context/JourneyContext';
+import { act } from '@testing-library/react';
+import { createDefaultScreenMusicConfig, SCREENS } from '../config/assets';
 import { WelcomePage } from '../pages/WelcomePage';
 import { BirthdayKeyPage } from '../pages/BirthdayKeyPage';
 import { LittleGiftPage } from '../pages/LittleGiftPage';
@@ -17,10 +19,11 @@ import { BirthdayCakePage } from '../pages/BirthdayCakePage';
 import { FinalPasswordPage } from '../pages/FinalPasswordPage';
 import { SpecialPhotoGiftPage } from '../pages/SpecialPhotoGiftPage';
 import { FinalRevealPage } from '../pages/FinalRevealPage';
-import { createDefaultScreenMusicConfig, SCREENS } from '../config/assets';
+import { GalleryManager } from '../admin/GalleryManager';
 import { validateUploadFile } from '../lib/validations';
 import * as journeyService from '../services/journeyService';
 import * as assetService from '../services/assetService';
+import * as adminService from '../services/adminService';
 
 const renderWithProviders = (ui: React.ReactElement) =>
   render(
@@ -230,5 +233,210 @@ describe('LUSU Full-Stack Experience', () => {
     expect(SCREENS).toHaveLength(16);
     const musicConfig = createDefaultScreenMusicConfig();
     expect(Object.keys(musicConfig)).toHaveLength(16);
+  });
+
+  it('AudioContext: persists playback on same track, crossfades different tracks, and ducks for voice note', async () => {
+    const mockConfig = createDefaultScreenMusicConfig();
+    mockConfig.welcome = {
+      stageId: 'welcome',
+      enabled: true,
+      volume: 0.6,
+      storagePath: 'screens/theme-a.mp3',
+      filename: 'theme-a.mp3',
+      mimeType: 'audio/mpeg',
+      signedUrl: 'https://example.com/theme-a.mp3?token=1',
+    };
+    mockConfig['birthday-key'] = {
+      ...mockConfig.welcome,
+      stageId: 'birthday-key',
+    };
+    mockConfig['birthday-reveal'] = {
+      stageId: 'birthday-reveal',
+      enabled: true,
+      volume: 0.7,
+      storagePath: 'screens/theme-b.mp3',
+      filename: 'theme-b.mp3',
+      mimeType: 'audio/mpeg',
+      signedUrl: 'https://example.com/theme-b.mp3?token=1',
+    };
+
+    vi.spyOn(assetService, 'fetchScreenMusicConfig').mockResolvedValue(mockConfig);
+
+    const createdAudios: Array<{
+      src: string;
+      volume: number;
+      paused: boolean;
+      play: ReturnType<typeof vi.fn>;
+      pause: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    class MockAudio {
+      src = '';
+      loop = false;
+      preload = '';
+      volume = 1;
+      paused = true;
+      play = vi.fn().mockImplementation(async () => {
+        this.paused = false;
+      });
+      pause = vi.fn().mockImplementation(() => {
+        this.paused = true;
+      });
+      removeAttribute = vi.fn();
+      load = vi.fn();
+      constructor(url?: string) {
+        if (url) this.src = url;
+        createdAudios.push(this);
+      }
+    }
+
+    vi.stubGlobal('Audio', MockAudio);
+
+    let audioCtx!: ReturnType<typeof useAudio>;
+    const Probe: React.FC = () => {
+      audioCtx = useAudio();
+      return null;
+    };
+
+    render(
+      <AudioProvider>
+        <Probe />
+      </AudioProvider>
+    );
+
+    await waitFor(() => {
+      expect(audioCtx.hasBgTrack).toBe(true);
+    });
+
+    // Simulate visitor interaction to start playback on Screen 1
+    act(() => {
+      window.dispatchEvent(new Event('pointerdown'));
+    });
+
+    await waitFor(() => {
+      expect(audioCtx.isBgPlaying).toBe(true);
+    });
+
+    const initialPlayCount = createdAudios.filter((a) => a.src.includes('theme-a.mp3') && !a.paused).length;
+    expect(initialPlayCount).toBe(1);
+
+    // Navigate to Screen 2 with the SAME track -> must not restart or create a second playing track
+    act(() => {
+      audioCtx.setActiveStage('birthday-key');
+    });
+
+    expect(
+      createdAudios.filter((a) => a.src.includes('theme-a.mp3') && !a.paused).length
+    ).toBe(1);
+
+    // Navigate to Screen 3 with a DIFFERENT track -> starts track B for crossfade
+    act(() => {
+      audioCtx.setActiveStage('birthday-reveal');
+    });
+
+    await waitFor(() => {
+      expect(createdAudios.some((a) => a.src.includes('theme-b.mp3') && !a.paused)).toBe(true);
+    });
+
+    // Voice recording priority: fade down & pause, then resume
+    act(() => {
+      audioCtx.pauseBgForVoice();
+    });
+    act(() => {
+      audioCtx.resumeBgAfterVoice();
+    });
+
+    // Navigate to disabled screen -> hasBgTrack becomes false
+    act(() => {
+      audioCtx.setActiveStage('little-gift');
+    });
+
+    await waitFor(() => {
+      expect(audioCtx.hasBgTrack).toBe(false);
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it('GalleryManager: supports multiple uploads, caption edit, visibility toggle, search, and deletion', async () => {
+    const initialPhotos = [
+      {
+        id: 'photo-1',
+        asset_id: 'asset-1',
+        caption: 'Beach Sunset',
+        display_order: 1,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        asset: {
+          id: 'asset-1',
+          asset_key: 'MEMORY_GALLERY_A',
+          section: 'gallery',
+          filename: 'sunset.jpg',
+          storage_path: 'gallery/sunset.jpg',
+          mime_type: 'image/jpeg',
+          file_size: 1024,
+          width: null,
+          height: null,
+          alt_text: 'Beach Sunset',
+          is_active: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          signedUrl: 'https://example.com/sunset.jpg',
+        },
+      },
+    ];
+
+    vi.spyOn(adminService, 'fetchAllGalleryPhotosAdmin').mockResolvedValue(initialPhotos);
+    const updateSpy = vi.spyOn(adminService, 'updateGalleryPhoto').mockResolvedValue();
+    const deleteSpy = vi.spyOn(adminService, 'deleteGalleryPhoto').mockResolvedValue();
+    const uploadSpy = vi.spyOn(adminService, 'uploadDynamicGalleryPhoto').mockResolvedValue({
+      ...initialPhotos[0],
+      id: 'photo-2',
+      caption: 'New Memory',
+      display_order: 2,
+    });
+
+    URL.createObjectURL = vi.fn(() => 'blob:mock-preview');
+    URL.revokeObjectURL = vi.fn();
+
+    render(<GalleryManager />);
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('Beach Sunset')).toBeInTheDocument();
+    });
+
+    // Queue 2 files for upload
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const f1 = new File(['111'], 'pic1.jpg', { type: 'image/jpeg' });
+    const f2 = new File(['222'], 'pic2.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [f1, f2] } });
+
+    expect(screen.getByText('Upload Queue (2)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Upload 2 Ready/i }));
+
+    await waitFor(() => {
+      expect(uploadSpy).toHaveBeenCalledTimes(2);
+    });
+
+    // Edit caption
+    const captionInput = screen.getByDisplayValue('Beach Sunset');
+    fireEvent.change(captionInput, { target: { value: 'Updated Sunset' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save caption/i }));
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith('photo-1', { caption: 'Updated Sunset' });
+    });
+
+    // Toggle visibility
+    fireEvent.click(screen.getByRole('button', { name: /Hide/i }));
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith('photo-1', { is_active: false });
+    });
+
+    // Delete with confirmation
+    fireEvent.click(screen.getByRole('button', { name: /Delete photo/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm/i }));
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

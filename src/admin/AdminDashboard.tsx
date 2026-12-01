@@ -18,6 +18,7 @@ import { fetchResolvedAssets, type ResolvedAsset } from '../services/assetServic
 import { AdminLogin } from './AdminLogin';
 import { AssetManager } from './AssetManager';
 import { BackgroundMusicManager } from './BackgroundMusicManager';
+import { GalleryManager } from './GalleryManager';
 import { MessageManager } from './MessageManager';
 import { SpecialGiftManager } from './SpecialGiftManager';
 
@@ -177,9 +178,7 @@ export const AdminDashboard: React.FC = () => {
           {activeTab === 'assets' && (
             <AssetManager assets={assets} onRefresh={loadAssets} filterSection="all" />
           )}
-          {activeTab === 'gallery' && (
-            <AssetManager assets={assets} onRefresh={loadAssets} filterSection="gallery" />
-          )}
+          {activeTab === 'gallery' && <GalleryManager onRefresh={loadAssets} />}
           {activeTab === 'gift' && (
             <AssetManager assets={assets} onRefresh={loadAssets} filterSection="personal-gift" />
           )}
