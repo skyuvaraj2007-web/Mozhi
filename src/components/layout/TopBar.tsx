@@ -5,9 +5,14 @@ import { useJourney } from '../../context/JourneyContext';
 import { CosmicHeart } from '../common/CosmicHeart';
 
 export const TopBar: React.FC = () => {
-  const { stageIndex, totalStages } = useJourney();
+  const { currentStage, stageIndex, totalStages } = useJourney();
   const { isBgPlaying, isBgMuted, hasBgTrack, visitorVolume, setVisitorVolume, toggleBgMusic } =
     useAudio();
+
+  // Display header ONLY on Screen 01 (Welcome / Tap to Open)
+  if (currentStage !== 'welcome') {
+    return null;
+  }
 
   return (
     <header className="fixed top-0 inset-x-0 z-40 bg-[#080E2A]/75 backdrop-blur-xl border-b border-[#B9A0FF]/10">

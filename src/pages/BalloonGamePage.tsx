@@ -1,140 +1,341 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { BALLOON_MESSAGES } from '../config/assets';
 import { CosmicHeart } from '../components/common/CosmicHeart';
 import { useJourney } from '../context/JourneyContext';
 
-const BALLOON_STYLES = [
-  { gradient: 'from-[#80CFFF] to-[#04729E]', glow: 'rgba(128,207,255,0.45)', delay: 0 },
-  { gradient: 'from-[#B9A0FF] to-[#5425A8]', glow: 'rgba(185,160,255,0.45)', delay: 0.3 },
-  { gradient: 'from-[#8061D9] to-[#5425A8]', glow: 'rgba(128,97,217,0.45)', delay: 0.6 },
-  { gradient: 'from-[#80CFFF] to-[#8061D9]', glow: 'rgba(128,207,255,0.4)', delay: 0.2 },
-  { gradient: 'from-[#B9A0FF] to-[#8061D9]', glow: 'rgba(185,160,255,0.45)', delay: 0.5 },
-  { gradient: 'from-[#80CFFF] to-[#04729E]', glow: 'rgba(128,207,255,0.45)', delay: 0.8 },
-  { gradient: 'from-[#8061D9] to-[#5425A8]', glow: 'rgba(128,97,217,0.45)', delay: 0.1 },
-  { gradient: 'from-[#B9A0FF] to-[#5425A8]', glow: 'rgba(185,160,255,0.45)', delay: 0.4 },
-  { gradient: 'from-[#80CFFF] to-[#8061D9]', glow: 'rgba(128,207,255,0.4)', delay: 0.7 },
-  { gradient: 'from-[#B9A0FF] to-[#8061D9]', glow: 'rgba(185,160,255,0.45)', delay: 0.9 },
+interface BalloonConfig {
+  id: number;
+  startXPct: number;
+  startYPct: number;
+  vx: number;
+  vy: number;
+  swayAmp: number;
+  swayFreq: number;
+  phase: number;
+  sizeClass: string;
+  gradient: string;
+  glow: string;
+}
+
+const PALETTES = [
+  { gradient: 'from-[#80CFFF] via-[#38A3E0] to-[#04729E]', glow: 'rgba(128,207,255,0.45)' },
+  { gradient: 'from-[#B9A0FF] via-[#8061D9] to-[#5425A8]', glow: 'rgba(185,160,255,0.45)' },
+  { gradient: 'from-[#8061D9] via-[#663EC2] to-[#3B1782]', glow: 'rgba(128,97,217,0.45)' },
+  { gradient: 'from-[#80CFFF] via-[#8061D9] to-[#5425A8]', glow: 'rgba(128,207,255,0.4)' },
+] as const;
+
+const SIZE_CLASSES = [
+  'w-13 h-16 sm:w-16 sm:h-20',
+  'w-14 h-17 sm:w-18 sm:h-22',
+  'w-15 h-18 sm:w-20 sm:h-24',
+] as const;
+
+const INITIAL_VECTORS: readonly [number, number, number, number][] = [
+  [6, 18, 48, 22],
+  [85, 24, -52, 26],
+  [18, 78, 34, -44],
+  [72, 74, -38, -42],
+  [42, 14, 56, 18],
+  [58, 82, -46, -36],
+  [10, 48, 60, -18],
+  [88, 52, -58, 20],
+  [28, 32, 32, 46],
+  [66, 36, -34, 48],
+  [14, 64, 44, -28],
+  [78, 16, -42, 38],
+  [48, 66, 26, -50],
+  [34, 84, -48, -32],
+  [90, 76, -54, -26],
+  [8, 84, 52, -34],
+  [54, 28, -28, 44],
+  [24, 12, 40, 36],
+  [62, 58, 46, -24],
+  [38, 48, -50, 28],
 ];
+
+const BALLOONS: readonly BalloonConfig[] = BALLOON_MESSAGES.map((_, idx) => {
+  const palette = PALETTES[idx % PALETTES.length];
+  const [startXPct, startYPct, vx, vy] = INITIAL_VECTORS[idx];
+  return {
+    id: idx + 1,
+    startXPct,
+    startYPct,
+    vx,
+    vy,
+    swayAmp: 6 + (idx % 4) * 2.5,
+    swayFreq: 1.1 + (idx % 5) * 0.25,
+    phase: idx * 0.85,
+    sizeClass: SIZE_CLASSES[idx % SIZE_CLASSES.length],
+    gradient: palette.gradient,
+    glow: palette.glow,
+  };
+});
 
 export const BalloonGamePage: React.FC = () => {
   const { advanceTo } = useJourney();
+  const prefersReducedMotion = useReducedMotion();
   const [poppedIds, setPoppedIds] = useState<number[]>([]);
-  const [lastMessage, setLastMessage] = useState<string | null>(null);
+  const [pulsingIndex, setPulsingIndex] = useState<number | null>(null);
+  const [lastPopped, setLastPopped] = useState<{
+    id: number;
+    message: string;
+    seq: number;
+  } | null>(null);
 
-  const totalBalloons = BALLOON_MESSAGES.length; // 10
+  const balloonRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const pulseTimerRef = useRef<number | null>(null);
+  const physicsRef = useRef<
+    Array<{ x: number; y: number; vx: number; vy: number; initialized: boolean }>
+  >(
+    BALLOONS.map((b) => ({
+      x: 0,
+      y: 0,
+      vx: b.vx,
+      vy: b.vy,
+      initialized: false,
+    }))
+  );
+
+  const totalBalloons = BALLOONS.length; // 20
   const poppedCount = poppedIds.length;
   const allPopped = poppedCount === totalBalloons;
 
-  const handlePop = (index: number) => {
-    setPoppedIds((prev) => {
-      if (prev.includes(index)) return prev; // Prevent duplicate pop events
-      return [...prev, index];
-    });
-    setLastMessage(BALLOON_MESSAGES[index]);
+  useEffect(() => {
+    if (prefersReducedMotion) return;
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const t = now / 1000;
+
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const marginX = vw < 640 ? 72 : 92;
+      const marginY = vw < 640 ? 110 : 130;
+
+      for (let i = 0; i < BALLOONS.length; i++) {
+        const el = balloonRefs.current[i];
+        const state = physicsRef.current[i];
+        const cfg = BALLOONS[i];
+        if (!el || !state) continue;
+
+        if (!state.initialized) {
+          state.x = Math.max(12, Math.min(vw - marginX, (cfg.startXPct / 100) * vw));
+          state.y = Math.max(16, Math.min(vh - marginY, (cfg.startYPct / 100) * vh));
+          state.initialized = true;
+        }
+
+        state.x += state.vx * dt;
+        state.y += state.vy * dt;
+
+        if (state.x <= 8) {
+          state.x = 8;
+          state.vx = Math.abs(state.vx);
+        } else if (state.x >= vw - marginX) {
+          state.x = Math.max(8, vw - marginX);
+          state.vx = -Math.abs(state.vx);
+        }
+
+        if (state.y <= 12) {
+          state.y = 12;
+          state.vy = Math.abs(state.vy);
+        } else if (state.y >= vh - marginY) {
+          state.y = Math.max(12, vh - marginY);
+          state.vy = -Math.abs(state.vy);
+        }
+
+        const swayX = Math.sin(t * cfg.swayFreq + cfg.phase) * cfg.swayAmp;
+        const rot = Math.sin(t * (cfg.swayFreq * 0.8) + cfg.phase) * 7 + (state.vx > 0 ? 3 : -3);
+
+        el.style.transform = `translate3d(${state.x + swayX}px, ${state.y}px, 0) rotate(${rot}deg)`;
+      }
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [prefersReducedMotion]);
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleBalloonClick = (index: number) => {
+    // Prevent duplicate progress counting when the same balloon is clicked again
+    setPoppedIds((prev) => (prev.includes(index) ? prev : [...prev, index]));
+    setLastPopped((prev) => ({
+      id: index + 1,
+      message: BALLOON_MESSAGES[index],
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+
+    // Brief glow/pulse feedback on the clicked balloon without removing it
+    setPulsingIndex(index);
+    if (pulseTimerRef.current !== null) {
+      window.clearTimeout(pulseTimerRef.current);
+    }
+    pulseTimerRef.current = window.setTimeout(() => {
+      setPulsingIndex((curr) => (curr === index ? null : curr));
+    }, 650);
   };
 
   return (
-    <section className="relative min-h-[calc(100vh-4rem)] flex flex-col items-center justify-center px-4 py-10">
-      <div className="w-full max-w-4xl mx-auto text-center">
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#F4F2FF] mb-2">
-          Pop Every Starlight Balloon!
-        </h1>
-        <p className="text-sm sm:text-base text-[#B9B5D0] mb-5">
-          Tap each blue &amp; purple balloon to uncover a little note.
-        </p>
+    <section className="relative min-h-screen flex flex-col items-center justify-center px-4 py-10 overflow-hidden">
+      {/* Full-Viewport Free-Floating Empty Balloons Layer (z-10 behind reserved central UI z-30) */}
+      <div
+        className="fixed inset-0 z-10 pointer-events-none overflow-hidden"
+        aria-label="Floating balloons sky"
+      >
+        {BALLOONS.map((balloon, idx) => {
+          const isDiscovered = poppedIds.includes(idx);
+          const isPulsing = pulsingIndex === idx;
 
-        {/* Progress Counter */}
-        <div
-          className="inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-[#151839] border border-[#80CFFF]/30 mb-6"
-          aria-live="polite"
-        >
-          <CosmicHeart variant="blue" size={14} />
-          <span className="text-xs sm:text-sm font-semibold tracking-wider text-[#80CFFF]">
-            {poppedCount} / {totalBalloons} BALLOONS POPPED
-          </span>
+          return (
+            <div
+              key={balloon.id}
+              ref={(el) => {
+                balloonRefs.current[idx] = el;
+              }}
+              style={
+                prefersReducedMotion
+                  ? {
+                      position: 'absolute',
+                      left: `${balloon.startXPct}%`,
+                      top: `${balloon.startYPct}%`,
+                    }
+                  : {
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      transform: `translate3d(${balloon.startXPct}vw, ${balloon.startYPct}vh, 0)`,
+                      willChange: 'transform',
+                    }
+              }
+            >
+              <motion.button
+                type="button"
+                onClick={() => handleBalloonClick(idx)}
+                aria-label={`Pop balloon ${balloon.id}`}
+                animate={
+                  isPulsing
+                    ? { scale: [1, 1.22, 1] }
+                    : { scale: 1 }
+                }
+                transition={{ duration: 0.45, ease: 'easeOut' }}
+                whileHover={{ scale: 1.1 }}
+                whileTap={{ scale: 0.94 }}
+                className="pointer-events-auto group flex flex-col items-center cursor-pointer focus:outline-none touch-manipulation"
+              >
+                {/* Empty Realistic Rounded Helium Balloon (No numbers or text inside) */}
+                <div
+                  className={`${balloon.sizeClass} rounded-[50%_50%_50%_50%/44%_44%_56%_56%] bg-gradient-to-br ${balloon.gradient} relative border transition-all duration-300 ${
+                    isPulsing
+                      ? 'border-[#80CFFF] ring-4 ring-[#80CFFF]/40'
+                      : isDiscovered
+                        ? 'border-[#B9A0FF]/60 opacity-85'
+                        : 'border-white/25'
+                  }`}
+                  style={{
+                    boxShadow: isPulsing
+                      ? '0 0 32px rgba(128,207,255,0.85)'
+                      : `0 10px 26px ${balloon.glow}`,
+                  }}
+                >
+                  {/* Glossy Reflections */}
+                  <div className="absolute top-2.5 left-2.5 w-2.5 h-5 sm:w-3 sm:h-6 rounded-full bg-white/35 rotate-[-22deg] pointer-events-none" />
+                  <div className="absolute top-5 left-5 w-1 h-1.5 rounded-full bg-white/40 pointer-events-none" />
+                </div>
+
+                {/* Attached Knot & Swaying String */}
+                <div className="w-2 h-1.5 bg-[#B9A0FF] rotate-45 -mt-0.5 rounded-[1px]" />
+                <svg
+                  width="12"
+                  height="28"
+                  viewBox="0 0 12 28"
+                  fill="none"
+                  className="opacity-70"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M6 0 C9 8, 3 18, 6 28"
+                    stroke="#B9A0FF"
+                    strokeWidth="1.2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </motion.button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Reserved Central UI Area (z-30 — balloons float behind and never cover text) */}
+      <div className="relative z-30 w-full max-w-xl mx-auto text-center flex flex-col items-center gap-5 pointer-events-none">
+        <div className="w-full rounded-3xl bg-[#080E2A]/80 backdrop-blur-xl px-6 py-6 border border-[#B9A0FF]/25 shadow-[0_20px_50px_rgba(8,14,42,0.85)]">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#F4F2FF] mb-2">
+            Pop Every Starlight Balloon!
+          </h1>
+          <p className="text-sm sm:text-base text-[#B9B5D0] mb-5">
+            Tap the floating blue &amp; purple balloons across the sky to reveal every hidden note.
+          </p>
+
+          <div
+            className="inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-[#151839] border border-[#80CFFF]/35"
+            aria-live="polite"
+          >
+            <CosmicHeart variant="blue" size={14} />
+            <span className="text-xs sm:text-sm font-semibold tracking-wider text-[#80CFFF]">
+              {poppedCount} / {totalBalloons} BALLOONS POPPED
+            </span>
+          </div>
         </div>
 
-        {/* Latest Revealed Message Banner */}
-        <div className="min-h-[64px] flex items-center justify-center mb-6">
+        {/* Dedicated Floating Glassmorphism Message Card */}
+        <div className="w-full min-h-[104px] flex items-center justify-center">
           <AnimatePresence mode="wait">
-            {lastMessage && (
+            {lastPopped && (
               <motion.div
-                key={lastMessage}
-                initial={{ opacity: 0, scale: 0.92, y: 6 }}
+                key={lastPopped.seq}
+                initial={{ opacity: 0, scale: 0.94, y: 8 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                className="cosmic-card px-6 py-3 rounded-xl inline-flex items-center gap-2.5 border-[#80CFFF]/30"
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                className="w-full rounded-2xl bg-[linear-gradient(135deg,rgba(16,19,51,0.86)_0%,rgba(84,37,168,0.28)_100%)] backdrop-blur-xl border border-[#B9A0FF]/40 shadow-[0_16px_40px_rgba(8,14,42,0.85),0_0_24px_rgba(128,207,255,0.18)] px-6 py-5 text-center"
               >
-                <Sparkles className="w-4 h-4 text-[#80CFFF] shrink-0" />
-                <span className="text-sm sm:text-base font-medium text-[#F4F2FF]">
-                  {lastMessage}
-                </span>
+                <div className="flex items-center justify-center gap-2 mb-2">
+                  <Sparkles className="w-4 h-4 text-[#80CFFF]" />
+                  <span className="text-[11px] font-semibold tracking-widest uppercase text-[#B9A0FF]">
+                    Balloon #{lastPopped.id}
+                  </span>
+                </div>
+                <p className="font-display text-lg sm:text-xl text-[#F4F2FF] leading-relaxed">
+                  {lastPopped.message}
+                </p>
               </motion.div>
             )}
           </AnimatePresence>
         </div>
 
-        {/* 10 Balloons Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-5 sm:gap-6 max-w-3xl mx-auto mb-10">
-          {BALLOON_MESSAGES.map((msg, idx) => {
-            const isPopped = poppedIds.includes(idx);
-            const style = BALLOON_STYLES[idx];
-
-            return (
-              <div key={idx} className="flex flex-col items-center justify-center min-h-[140px]">
-                {!isPopped ? (
-                  <motion.button
-                    type="button"
-                    onClick={() => handlePop(idx)}
-                    aria-label={`Pop balloon ${idx + 1}`}
-                    animate={{ y: [0, -10, 0] }}
-                    transition={{
-                      duration: 2.8 + (idx % 3) * 0.4,
-                      repeat: Infinity,
-                      ease: 'easeInOut',
-                      delay: style.delay,
-                    }}
-                    whileHover={{ scale: 1.08 }}
-                    whileTap={{ scale: 0.9 }}
-                    className="group relative flex flex-col items-center cursor-pointer focus:outline-none touch-manipulation"
-                  >
-                    <div
-                      className={`w-20 h-24 sm:w-22 sm:h-26 rounded-[50%_50%_50%_50%/45%_45%_55%_55%] bg-gradient-to-br ${style.gradient} relative flex items-center justify-center border border-white/20`}
-                      style={{ boxShadow: `0 8px 24px ${style.glow}` }}
-                    >
-                      <div className="absolute top-3 left-3.5 w-3.5 h-6 rounded-full bg-white/30 rotate-[-20deg]" />
-                      <span className="font-display text-sm font-bold text-white/90">
-                        {idx + 1}
-                      </span>
-                    </div>
-                    {/* Balloon Knot & String */}
-                    <div className="w-2.5 h-2 bg-[#B9A0FF] rotate-45 -mt-1 rounded-xs" />
-                    <div className="w-px h-8 bg-gradient-to-b from-[#B9A0FF]/60 to-transparent" />
-                  </motion.button>
-                ) : (
-                  <motion.div
-                    initial={{ scale: 0.6, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    className="cosmic-card rounded-xl p-3 w-full h-full flex flex-col items-center justify-center text-center border-[#8061D9]/35"
-                  >
-                    <CosmicHeart variant={idx % 2 === 0 ? 'blue' : 'purple'} size={14} className="mb-1.5" />
-                    <p className="text-xs text-[#F4F2FF] leading-snug">{msg}</p>
-                  </motion.div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
         {/* Completion State */}
         {allPopped && (
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="cosmic-card rounded-2xl p-6 sm:p-8 max-w-md mx-auto flex flex-col items-center"
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            className="w-full rounded-3xl bg-[#080E2A]/85 backdrop-blur-xl border border-[#80CFFF]/35 p-7 sm:p-8 flex flex-col items-center shadow-[0_20px_50px_rgba(8,14,42,0.9)] pointer-events-auto"
           >
+            <CosmicHeart variant="gradient" size={30} className="mb-3" />
             <h2 className="font-display text-2xl sm:text-3xl text-[#80CFFF] mb-5">
               YAYYY! You found something special!
             </h2>

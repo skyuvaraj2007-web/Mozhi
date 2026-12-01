@@ -228,6 +228,16 @@ export const BALLOON_MESSAGES: readonly string[] = [
   'This little universe is made for you.',
   'Just a few more balloons!',
   'Your special gift is waiting!',
+  'Every star here shines for you, Mozhi!',
+  'Always stay my happy little LUSU!',
+  'Un kooda pesura ovvoru nimishamumazhagu!',
+  'One more smile from you lights up my sky!',
+  'Cosmic hugs for my favourite person!',
+  'Nee siricha podhum, ellameazhaga irukkum!',
+  'Little universe, big love for Mozhi!',
+  'Counting stars and thinking of you!',
+  'Almost there, Paithyoo! Keep popping!',
+  'Last balloon! Ready for your next surprise?',
 ] as const;
 
 export const TAMIL_POEM_LINES: readonly string[] = [

@@ -1,8 +1,10 @@
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
+import { FallingHearts } from '../layout/FallingHearts';
 import { GalaxyBackground } from '../layout/GalaxyBackground';
 import { TopBar } from '../layout/TopBar';
+import { HeartSplashTransition } from './HeartSplashTransition';
 import { STAGE_ORDER } from '../../config/assets';
 import { useAudio } from '../../context/AudioContext';
 import { useJourney } from '../../context/JourneyContext';
@@ -85,9 +87,16 @@ const StageLoader: React.FC = () => (
 export const JourneyController: React.FC = () => {
   const { currentStage } = useJourney();
   const { setActiveStage } = useAudio();
+  const [splashId, setSplashId] = useState(0);
+  const prevStageRef = useRef<StageId>(currentStage);
 
   useEffect(() => {
     setActiveStage(currentStage);
+
+    if (prevStageRef.current !== currentStage) {
+      prevStageRef.current = currentStage;
+      setSplashId((id) => id + 1);
+    }
 
     // Preload the next screen's JS chunk to prevent transition flicker
     const idx = STAGE_ORDER.indexOf(currentStage);
@@ -138,19 +147,21 @@ export const JourneyController: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#080E2A] text-[#F4F2FF] relative overflow-x-hidden">
-      {/* Continuous galaxy backdrop & persistent top bar */}
+      {/* Continuous galaxy backdrop & global blue/purple falling hearts rain */}
       <GalaxyBackground />
-      <TopBar />
+      <FallingHearts />
+      <HeartSplashTransition splashId={splashId} targetStage={currentStage} />
+      {currentStage === 'welcome' && <TopBar />}
 
-      <main className="relative z-10 pt-16">
+      <main className={`relative z-10 ${currentStage === 'welcome' ? 'pt-16' : ''}`}>
         <Suspense fallback={<StageLoader />}>
           <AnimatePresence mode="wait">
             <motion.div
               key={currentStage}
-              initial={{ opacity: 0, y: 18, scale: 0.985 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -14, scale: 1.012 }}
-              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0, scale: 0.94, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 0 }}
+              transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
               className="will-change-transform"
             >
               {renderStage()}

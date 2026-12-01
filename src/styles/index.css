@@ -113,6 +113,43 @@
   animation: steam-rise 2.6s ease-in-out infinite 1.4s;
 }
 
+/* Continuous Blue & Purple Falling Hearts Rain */
+@keyframes heart-rain-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(var(--heart-rot-start, -10deg));
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--heart-opacity, 0.55);
+  }
+  50% {
+    transform: translate3d(var(--heart-sway, 18px), 50vh, 0) rotate(var(--heart-rot-mid, 8deg));
+    opacity: var(--heart-opacity, 0.55);
+  }
+  90% {
+    opacity: var(--heart-opacity, 0.45);
+  }
+  100% {
+    transform: translate3d(calc(var(--heart-sway, 18px) * -0.6), 112vh, 0)
+      rotate(var(--heart-rot-end, 22deg));
+    opacity: 0;
+  }
+}
+
+.falling-heart-item {
+  position: absolute;
+  top: -8vh;
+  will-change: transform, opacity;
+  animation: heart-rain-fall var(--heart-duration, 14s) linear var(--heart-delay, 0s) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .falling-heart-item {
+    animation: none;
+    display: none;
+  }
+}
+
 /* Reduced Motion Respect */
 @media (prefers-reduced-motion: reduce) {
   *,

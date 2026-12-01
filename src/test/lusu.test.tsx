@@ -1,10 +1,10 @@
 import React from 'react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { AudioProvider, useAudio } from '../context/AudioContext';
 import { JourneyProvider } from '../context/JourneyContext';
-import { createDefaultScreenMusicConfig, SCREENS } from '../config/assets';
+import { BALLOON_MESSAGES, createDefaultScreenMusicConfig, SCREENS } from '../config/assets';
 import { WelcomePage } from '../pages/WelcomePage';
 import { BirthdayKeyPage } from '../pages/BirthdayKeyPage';
 import { LittleGiftPage } from '../pages/LittleGiftPage';
@@ -20,6 +20,12 @@ import { FinalPasswordPage } from '../pages/FinalPasswordPage';
 import { SpecialPhotoGiftPage } from '../pages/SpecialPhotoGiftPage';
 import { FinalRevealPage } from '../pages/FinalRevealPage';
 import { GalleryManager } from '../admin/GalleryManager';
+import { AdminLogin } from '../admin/AdminLogin';
+import { JourneyController } from '../components/transitions/JourneyController';
+import {
+  HeartSplashTransition,
+  STAGE_ENTRANCE_PROFILES,
+} from '../components/transitions/HeartSplashTransition';
 import { validateUploadFile } from '../lib/validations';
 import * as journeyService from '../services/journeyService';
 import * as assetService from '../services/assetService';
@@ -38,6 +44,10 @@ describe('LUSU Full-Stack Experience', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('Screen 01: renders Welcome envelope and TAP TO OPEN button', () => {
@@ -73,17 +83,27 @@ describe('LUSU Full-Stack Experience', () => {
     expect(screen.getByRole('button', { name: /START OUR LITTLE JOURNEY/i })).toBeInTheDocument();
   });
 
-  it('Screen 05: renders 10 balloons, prevents duplicate pops, and completes game', () => {
-    renderWithProviders(<BalloonGamePage />);
-    expect(screen.getByText('0 / 10 BALLOONS POPPED')).toBeInTheDocument();
+  it('Screen 05: renders 20 unique balloons, prevents duplicate pops, and completes game', async () => {
+    expect(BALLOON_MESSAGES).toHaveLength(20);
+    expect(new Set(BALLOON_MESSAGES).size).toBe(20);
+    expect(BALLOON_MESSAGES.every((m) => m.trim().length > 0)).toBe(true);
 
-    for (let i = 1; i <= 10; i++) {
+    renderWithProviders(<BalloonGamePage />);
+    expect(screen.getByText('0 / 20 BALLOONS POPPED')).toBeInTheDocument();
+
+    for (let i = 1; i <= 20; i++) {
       const btn = screen.getByRole('button', { name: `Pop balloon ${i}` });
+      expect(btn.textContent?.trim()).toBe('');
       fireEvent.click(btn);
     }
 
-    expect(screen.getByText('10 / 10 BALLOONS POPPED')).toBeInTheDocument();
-    expect(screen.getByText('YAYYY! You found something special!')).toBeInTheDocument();
+    // Duplicate click on balloon 1 must not increment count beyond 20 and balloon stays visible
+    fireEvent.click(screen.getByRole('button', { name: 'Pop balloon 1' }));
+    expect(screen.getByText('20 / 20 BALLOONS POPPED')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pop balloon 1' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText('YAYYY! You found something special!')).toBeInTheDocument();
+    });
     expect(screen.getByRole('button', { name: /FIND YOUR GIFT/i })).toBeInTheDocument();
   });
 
@@ -211,10 +231,71 @@ describe('LUSU Full-Stack Experience', () => {
     expect(screen.getByRole('button', { name: /CONTINUE/i })).toBeInTheDocument();
   });
 
-  it('Screen 16: renders final reveal and never contains forbidden word', () => {
+  it('Screen 16: renders 5-stage final reveal in order and never contains forbidden word', async () => {
+    vi.useFakeTimers();
     const { container } = renderWithProviders(<FinalRevealPage />);
-    expect(screen.getByText('I LOVE YOU MOZHI')).toBeInTheDocument();
+
+    // Stage 1-2: before Stage 3, main text not yet revealed
+    expect(screen.queryByText('FOREVER')).not.toBeInTheDocument();
+
+    // Stage 1 -> 2 -> 3 (each stage schedules the next 850ms timer)
+    await act(async () => {
+      vi.advanceTimersByTime(900);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(900);
+    });
+    expect(screen.getByText('I')).toBeInTheDocument();
+    expect(screen.getByText('MOZHI')).toBeInTheDocument();
+    expect(screen.getByText('FOREVER')).toBeInTheDocument();
+
+    // Advance to Stage 4 -> HAPPY BIRTHDAY! MOZHI!
+    await act(async () => {
+      vi.advanceTimersByTime(900);
+    });
+    expect(screen.getByText('HAPPY BIRTHDAY!')).toBeInTheDocument();
+    expect(screen.getByText('MOZHI!')).toBeInTheDocument();
+
+    // Advance to Stage 5 -> Y M + closing sentence + REPLAY OUR JOURNEY
+    await act(async () => {
+      vi.advanceTimersByTime(900);
+    });
+    expect(screen.getByText('Y')).toBeInTheDocument();
+    expect(screen.getByText('M')).toBeInTheDocument();
+    expect(
+      screen.getByText('Forever a special part of my little universe.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /REPLAY OUR JOURNEY/i })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/ITHu/i);
+
+    vi.useRealTimers();
+  });
+
+  it('Screen 16 & HeartSplash: respects prefers-reduced-motion', () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    renderWithProviders(<FinalRevealPage />);
+    // Immediately shows Stage 5 content without waiting
+    expect(screen.getByText('FOREVER')).toBeInTheDocument();
+    expect(
+      screen.getByText('Forever a special part of my little universe.')
+    ).toBeInTheDocument();
+
+    // HeartSplashTransition does not render overlay under reduced motion
+    render(<HeartSplashTransition splashId={1} targetStage="birthday-reveal" />);
+    expect(screen.queryByTestId('heart-splash-overlay')).not.toBeInTheDocument();
+
+    window.matchMedia = origMatchMedia;
   });
 
   it('Validates uploaded image, voice MP3, and per-screen background music formats (MP3, WAV, OGG)', () => {
@@ -529,5 +610,72 @@ describe('LUSU Full-Stack Experience', () => {
     });
 
     vi.unstubAllGlobals();
+  });
+
+  it('JourneyController: shows header only on Screen 01, removes header & spacing on Screens 02-16, and renders blue/purple FallingHearts', async () => {
+    vi.spyOn(assetService, 'fetchResolvedAssets').mockResolvedValue({});
+    vi.spyOn(assetService, 'fetchScreenMusicConfig').mockResolvedValue(
+      createDefaultScreenMusicConfig()
+    );
+
+    const { unmount } = renderWithProviders(<JourneyController />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('banner')).toBeInTheDocument();
+    });
+    expect(screen.getAllByText('LUSU').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('COSMOS')).toBeInTheDocument();
+    expect(document.querySelector('main')).toHaveClass('pt-16');
+    expect(document.querySelectorAll('.falling-heart-item').length).toBeGreaterThan(0);
+
+    unmount();
+
+    // Screen 02 (birthday-key) must have no header and no pt-16 spacing
+    sessionStorage.setItem('lusu_journey_stage', 'birthday-key');
+    renderWithProviders(<JourneyController />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Wait, Mozhi!')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
+    expect(document.querySelector('main')).not.toHaveClass('pt-16');
+    expect(document.querySelectorAll('.falling-heart-item').length).toBeGreaterThan(0);
+  });
+
+  it('HeartSplashTransition: covers all 16 screens, triggers portal on navigation, avoids overlap, and cleans up', async () => {
+    // All 16 screens have tailored entrance profiles
+    expect(Object.keys(STAGE_ENTRANCE_PROFILES)).toHaveLength(16);
+    for (const s of SCREENS) {
+      expect(STAGE_ENTRANCE_PROFILES[s.id]).toBeDefined();
+    }
+
+    vi.useFakeTimers();
+    const { rerender } = render(<HeartSplashTransition splashId={0} targetStage="welcome" />);
+    expect(screen.queryByTestId('heart-splash-overlay')).not.toBeInTheDocument();
+
+    // Trigger splash 1 for Screen 06 (memories)
+    rerender(<HeartSplashTransition splashId={1} targetStage="memories" />);
+    const overlay1 = screen.getAllByTestId('heart-splash-overlay');
+    expect(overlay1).toHaveLength(1);
+    expect(overlay1[0]).toHaveAttribute('data-stage-entrance', 'memories');
+
+    // Rapidly trigger splash 2 for Screen 16 (final-reveal) -> still only 1 overlay
+    rerender(<HeartSplashTransition splashId={2} targetStage="final-reveal" />);
+    const overlay2 = screen.getAllByTestId('heart-splash-overlay');
+    expect(overlay2).toHaveLength(1);
+    expect(overlay2[0]).toHaveAttribute('data-stage-entrance', 'final-reveal');
+
+    // After 1100ms, temporary splash cleans up
+    await act(async () => {
+      vi.advanceTimersByTime(1100);
+    });
+    expect(screen.queryByTestId('heart-splash-overlay')).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it('Admin pages have no FallingHearts or HeartSplashTransition visitor effects', () => {
+    render(<AdminLogin onSuccess={vi.fn()} />);
+    expect(document.querySelectorAll('.falling-heart-item')).toHaveLength(0);
+    expect(screen.queryByTestId('heart-splash-overlay')).not.toBeInTheDocument();
   });
 });
