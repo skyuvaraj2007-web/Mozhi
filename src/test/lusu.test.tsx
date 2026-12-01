@@ -1,9 +1,9 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { AudioProvider, useAudio } from '../context/AudioContext';
 import { JourneyProvider } from '../context/JourneyContext';
-import { act } from '@testing-library/react';
 import { createDefaultScreenMusicConfig, SCREENS } from '../config/assets';
 import { WelcomePage } from '../pages/WelcomePage';
 import { BirthdayKeyPage } from '../pages/BirthdayKeyPage';
@@ -25,11 +25,13 @@ import * as journeyService from '../services/journeyService';
 import * as assetService from '../services/assetService';
 import * as adminService from '../services/adminService';
 
-const renderWithProviders = (ui: React.ReactElement) =>
+const renderWithProviders = (ui: React.ReactElement, initialRoute = '/') =>
   render(
-    <AudioProvider>
-      <JourneyProvider>{ui}</JourneyProvider>
-    </AudioProvider>
+    <MemoryRouter initialEntries={[initialRoute]}>
+      <AudioProvider>
+        <JourneyProvider>{ui}</JourneyProvider>
+      </AudioProvider>
+    </MemoryRouter>
   );
 
 describe('LUSU Full-Stack Experience', () => {
@@ -299,9 +301,11 @@ describe('LUSU Full-Stack Experience', () => {
     };
 
     render(
-      <AudioProvider>
-        <Probe />
-      </AudioProvider>
+      <MemoryRouter initialEntries={['/']}>
+        <AudioProvider>
+          <Probe />
+        </AudioProvider>
+      </MemoryRouter>
     );
 
     await waitFor(() => {
@@ -438,5 +442,90 @@ describe('LUSU Full-Stack Experience', () => {
     await waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('AudioContext: disables and stops all background music on /admin routes and restores on /', async () => {
+    const mockConfig = createDefaultScreenMusicConfig();
+    mockConfig.welcome = {
+      stageId: 'welcome',
+      enabled: true,
+      volume: 0.6,
+      storagePath: 'screens/welcome.mp3',
+      filename: 'welcome.mp3',
+      mimeType: 'audio/mpeg',
+      signedUrl: 'https://example.com/welcome.mp3?token=1',
+    };
+
+    const fetchMusicSpy = vi
+      .spyOn(assetService, 'fetchScreenMusicConfig')
+      .mockResolvedValue(mockConfig);
+
+    class MockAudio {
+      src = '';
+      loop = false;
+      preload = '';
+      volume = 1;
+      paused = true;
+      play = vi.fn().mockImplementation(async () => {
+        this.paused = false;
+      });
+      pause = vi.fn().mockImplementation(() => {
+        this.paused = true;
+      });
+      removeAttribute = vi.fn();
+      load = vi.fn();
+    }
+    vi.stubGlobal('Audio', MockAudio);
+
+    let audioCtx!: ReturnType<typeof useAudio>;
+    let goTo!: (path: string) => void;
+    const Probe: React.FC = () => {
+      audioCtx = useAudio();
+      goTo = useNavigate();
+      return null;
+    };
+
+    // Start directly on /admin/gallery -> must NOT fetch screen music config or play
+    render(
+      <MemoryRouter initialEntries={['/admin/gallery']}>
+        <AudioProvider>
+          <Probe />
+        </AudioProvider>
+      </MemoryRouter>
+    );
+
+    expect(fetchMusicSpy).not.toHaveBeenCalled();
+    expect(audioCtx.hasBgTrack).toBe(false);
+    expect(audioCtx.isBgPlaying).toBe(false);
+
+    // Navigate from /admin to / -> fetches music & allows playback after interaction
+    act(() => {
+      goTo('/');
+    });
+
+    await waitFor(() => {
+      expect(fetchMusicSpy).toHaveBeenCalledTimes(1);
+      expect(audioCtx.hasBgTrack).toBe(true);
+    });
+
+    act(() => {
+      window.dispatchEvent(new Event('pointerdown'));
+    });
+
+    await waitFor(() => {
+      expect(audioCtx.isBgPlaying).toBe(true);
+    });
+
+    // Navigate back into /admin -> immediately stops music
+    act(() => {
+      goTo('/admin');
+    });
+
+    await waitFor(() => {
+      expect(audioCtx.isBgPlaying).toBe(false);
+      expect(audioCtx.hasBgTrack).toBe(false);
+    });
+
+    vi.unstubAllGlobals();
   });
 });

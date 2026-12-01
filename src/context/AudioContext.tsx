@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { createDefaultScreenMusicConfig, STAGE_ORDER } from '../config/assets';
 import {
   fetchResolvedAssets,
@@ -43,6 +44,10 @@ function cleanupAudioElement(audio: HTMLAudioElement | null) {
 }
 
 export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const location = useLocation();
+  const isAdminRoute =
+    location.pathname === '/admin' || location.pathname.startsWith('/admin/');
+
   const [assets, setAssets] = useState<Record<string, ResolvedAsset>>({});
   const [screenMusicConfig, setScreenMusicConfig] = useState<ScreenMusicConfigMap>(
     createDefaultScreenMusicConfig
@@ -123,16 +128,19 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const [resolved, musicCfg] = await Promise.all([
         fetchResolvedAssets(),
-        fetchScreenMusicConfig(),
+        isAdminRoute ? Promise.resolve(createDefaultScreenMusicConfig()) : fetchScreenMusicConfig(),
       ]);
       setAssets(resolved);
-      setScreenMusicConfig(musicCfg);
+      if (!isAdminRoute) {
+        setScreenMusicConfig(musicCfg);
+      }
     } catch {
       // Fallback to placeholders if network fails
     }
-  }, []);
+  }, [isAdminRoute]);
 
   useEffect(() => {
+    if (isAdminRoute) return;
     void refreshAssets();
     const refreshTimer = window.setInterval(() => {
       void refreshAssets();
@@ -140,11 +148,24 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       window.clearInterval(refreshTimer);
     };
-  }, [refreshAssets]);
+  }, [isAdminRoute, refreshAssets]);
 
-  // Unlock audio capability only after first explicit visitor interaction
+  // Immediately stop & clean up all visitor audio when entering /admin routes
   useEffect(() => {
-    if (hasInteracted) return;
+    if (!isAdminRoute) return;
+    cancelActiveFade();
+    cleanupAudioElement(primaryAudioRef.current);
+    primaryAudioRef.current = null;
+    cleanupAudioElement(preloadAudioRef.current);
+    preloadAudioRef.current = null;
+    currentStoragePathRef.current = null;
+    currentUrlRef.current = null;
+    setIsBgPlaying(false);
+  }, [isAdminRoute, cancelActiveFade]);
+
+  // Unlock audio capability only after first explicit visitor interaction (never on /admin)
+  useEffect(() => {
+    if (isAdminRoute || hasInteracted) return;
     const markInteracted = () => setHasInteracted(true);
     window.addEventListener('pointerdown', markInteracted, { once: true });
     window.addEventListener('keydown', markInteracted, { once: true });
@@ -152,7 +173,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.removeEventListener('pointerdown', markInteracted);
       window.removeEventListener('keydown', markInteracted);
     };
-  }, [hasInteracted]);
+  }, [isAdminRoute, hasInteracted]);
 
   const setVisitorVolume = useCallback((vol: number) => {
     const clamped = Math.min(1, Math.max(0, vol));
@@ -166,14 +187,17 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const stageMusic = screenMusicConfig[activeStage];
   const stageStoragePath =
-    stageMusic?.enabled && stageMusic?.storagePath ? stageMusic.storagePath : null;
+    !isAdminRoute && stageMusic?.enabled && stageMusic?.storagePath
+      ? stageMusic.storagePath
+      : null;
   const stageTrackUrl =
-    stageMusic?.enabled && stageMusic?.signedUrl ? stageMusic.signedUrl : null;
+    !isAdminRoute && stageMusic?.enabled && stageMusic?.signedUrl ? stageMusic.signedUrl : null;
   const stageVolume = stageMusic ? stageMusic.volume : 0.45;
   const effectiveVolume = Math.min(1, Math.max(0, stageVolume * visitorVolume));
 
-  // Preload the next screen's enabled music track to avoid transition silence
+  // Preload the next screen's enabled music track to avoid transition silence (skip on /admin)
   useEffect(() => {
+    if (isAdminRoute) return;
     const idx = STAGE_ORDER.indexOf(activeStage);
     const nextStage = idx >= 0 && idx + 1 < STAGE_ORDER.length ? STAGE_ORDER[idx + 1] : null;
     if (!nextStage) return;
@@ -200,10 +224,11 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         preloadAudioRef.current = null;
       }
     };
-  }, [activeStage, screenMusicConfig, stageStoragePath]);
+  }, [isAdminRoute, activeStage, screenMusicConfig, stageStoragePath]);
 
   // Persistent global audio + 2.5s crossfade on track changes
   useEffect(() => {
+    if (isAdminRoute) return;
     // Same underlying track (including signed URL refresh): never restart or reset currentTime
     if (
       currentStoragePathRef.current === stageStoragePath &&
@@ -318,6 +343,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       });
   }, [
+    isAdminRoute,
     stageStoragePath,
     stageTrackUrl,
     effectiveVolume,
@@ -329,6 +355,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Start playback once visitor interacts if not muted and track is loaded
   useEffect(() => {
+    if (isAdminRoute) return;
     const audio = primaryAudioRef.current;
     if (!audio || !stageTrackUrl) return;
 
@@ -346,7 +373,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         })
         .catch(() => setIsBgPlaying(false));
     }
-  }, [hasInteracted, isBgMuted, stageTrackUrl, effectiveVolume, runVolumeRamp]);
+  }, [isAdminRoute, hasInteracted, isBgMuted, stageTrackUrl, effectiveVolume, runVolumeRamp]);
 
   // Clean up all audio resources on provider unmount
   useEffect(() => {
