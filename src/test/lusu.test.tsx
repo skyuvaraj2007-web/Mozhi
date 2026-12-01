@@ -262,6 +262,7 @@ describe('LUSU Full-Stack Experience', () => {
       signedUrl: 'https://example.com/theme-b.mp3?token=1',
     };
 
+    vi.spyOn(assetService, 'fetchResolvedAssets').mockResolvedValue({});
     vi.spyOn(assetService, 'fetchScreenMusicConfig').mockResolvedValue(mockConfig);
 
     const createdAudios: Array<{
@@ -456,6 +457,7 @@ describe('LUSU Full-Stack Experience', () => {
       signedUrl: 'https://example.com/welcome.mp3?token=1',
     };
 
+    vi.spyOn(assetService, 'fetchResolvedAssets').mockResolvedValue({});
     const fetchMusicSpy = vi
       .spyOn(assetService, 'fetchScreenMusicConfig')
       .mockResolvedValue(mockConfig);
